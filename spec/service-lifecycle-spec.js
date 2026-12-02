@@ -74,27 +74,21 @@ describe("monitor provider replacement", () => {
     expect(pane.component.providerAvailable).toBeFalse();
   });
 
-  it("keeps consumption passive and requests the runtime only from a user action", async () => {
+  it("reveals the pane immediately when the runtime is unavailable", () => {
     const request = spyOn(lumine.packages, "requestService").and.resolveTo(true);
-    const edge = main.consumeJupyterKernel(provider());
+    main.toggleFocus();
+    const pane = main.deserializeMonitorPane();
+    const dock = lumine.workspace.getBottomDock();
+    expect(dock.isContentVisible()).toBeTrue();
+    expect(dock.getActivePaneItem()).toBe(pane);
+    expect(pane.component.providerAvailable).toBeFalse();
     expect(request).not.toHaveBeenCalled();
-    edge.dispose();
-    await main.toggleFocus();
-    expect(request).toHaveBeenCalledWith("jupyter.kernel", "^1.0.0");
   });
 
-  it("does not create UI after deactivation while availability was pending", async () => {
-    let ready;
-    spyOn(lumine.packages, "requestService").and.returnValue(
-      new Promise((resolve) => {
-        ready = resolve;
-      }),
-    );
-    const open = spyOn(lumine.workspace, "open");
-    const pending = main.toggleFocus();
+  it("does not create UI after deactivation", () => {
+    const show = spyOn(lumine.workspace, "showDockItem");
     main.deactivate();
-    ready(true);
-    await pending;
-    expect(open).not.toHaveBeenCalled();
+    main.toggleFocus();
+    expect(show).not.toHaveBeenCalled();
   });
 });
