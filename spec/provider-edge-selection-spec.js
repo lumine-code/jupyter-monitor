@@ -1,4 +1,4 @@
-const { Disposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 
 describe("Monitor surviving provider connections", () => {
   let leases, pane;
@@ -58,11 +58,13 @@ describe("Monitor surviving provider connections", () => {
   }
   it("keeps a shared provider's row and command after its newest connection retires", async () => {
     const service = provider("shared");
+    const watchActive = spyOn(service, "observeActiveKernel").and.callThrough();
     provide(service);
     const latest = provide(service);
     await open();
     latest.dispose();
     await flush();
+    expect(watchActive).toHaveBeenCalledTimes(1);
     await interrupt(service);
   });
   it("restores the surviving provider's row and command when its replacement retires", async () => {
@@ -75,6 +77,97 @@ describe("Monitor surviving provider connections", () => {
     await flush();
     await interrupt(a);
     expect(b.kernel.interrupt).not.toHaveBeenCalled();
+  });
+  it("rejects the retiring row during earlier activation cleanup and binds the surviving row", async () => {
+    const surviving = provider("surviving");
+    const retiring = provider("retiring");
+    const disconnectActive = jasmine.createSpy("disconnect active kernel");
+    const disconnectList = jasmine.createSpy("disconnect kernel list");
+    const disconnectStatus = jasmine.createSpy("disconnect kernel status");
+    retiring.getFilesForKernel = () => ["C:/owned/monitor-retired.py"];
+    let activeChanged, listChanged, statusChanged;
+    retiring.observeActiveKernel = (callback) => {
+      activeChanged = callback;
+      callback(retiring.kernel);
+      return new Disposable(disconnectActive);
+    };
+    retiring.onDidChangeKernels = (callback) => {
+      listChanged = callback;
+      return new Disposable(disconnectList);
+    };
+    retiring.kernel.onDidChangeStatus = (callback) => {
+      statusChanged = callback;
+      return new Disposable(disconnectStatus);
+    };
+    const running = spyOn(retiring, "getRunningKernels").and.callThrough();
+    provide(surviving);
+    const hub = lumine.packages.serviceHub;
+    const publications = { registrations: new CompositeDisposable() };
+    let row, available, command;
+    leases.push(
+      hub.consume(
+        "spec.before-monitor-kernel",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            if (!row) return;
+            activeChanged(null);
+            listChanged();
+            statusChanged();
+            row.querySelector("a").click();
+            available = lumine.commands.canDispatch(row, "jupyter-monitor:interrupt");
+            command = lumine.commands.dispatch(row, "jupyter-monitor:interrupt");
+          }),
+      ),
+      publications.registrations,
+    );
+    hub.provideForActivation("spec.before-monitor-kernel", { "1.0.0": {} }, publications);
+    hub.provideForActivation("jupyter.kernel", { "1.0.0": retiring }, publications);
+    await open();
+    row = pane.element.querySelector(".monitor-row.current");
+    expect(row?.querySelector(".monitor-kernel")?.textContent).toBe("retiring");
+    pane.focus();
+    const openSource = spyOn(lumine.workspace, "open").and.resolveTo();
+    running.calls.reset();
+
+    publications.registrations.dispose();
+    await command;
+
+    expect(available).toBeFalse();
+    expect(running).not.toHaveBeenCalled();
+    expect(openSource).not.toHaveBeenCalled();
+    expect(retiring.kernel.interrupt).not.toHaveBeenCalled();
+    expect(disconnectActive).toHaveBeenCalledTimes(1);
+    expect(disconnectList).toHaveBeenCalledTimes(1);
+    expect(disconnectStatus).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(pane.element.ownerDocument.activeElement).toBe(pane.getFocusTarget());
+    await interrupt(surviving);
+  });
+  it("keeps a newer view when it connects during the previous provider's subscription", async () => {
+    provide(provider("initial"));
+    await open();
+    const intermediate = provider("intermediate");
+    const final = provider("final");
+    const disconnect = jasmine.createSpy("disconnect intermediate observation");
+    const watchIntermediate = spyOn(intermediate, "onDidChangeKernels").and.callThrough();
+    let newest;
+    intermediate.observeActiveKernel = (callback) => {
+      newest ??= provide(final);
+      callback(intermediate.kernel);
+      return new Disposable(disconnect);
+    };
+
+    provide(intermediate);
+    await flush();
+
+    expect(pane.component.provider).toBe(final);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(watchIntermediate).not.toHaveBeenCalled();
+    await interrupt(final);
+    newest.dispose();
+    await flush();
+    await interrupt(intermediate);
   });
   it("keeps the ordinary latest live provider as the command target", async () => {
     const a = provider("original"),

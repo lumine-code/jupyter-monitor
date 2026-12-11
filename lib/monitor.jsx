@@ -79,9 +79,10 @@ const openEditor = (filePath) => {
  * Every running kernel, with its state and the files it serves.
  */
 class Monitor {
-  constructor({ provider, providerAvailable = true }) {
+  constructor({ provider, providerAvailable = true, isProviderLive = () => true }) {
     this.provider = provider;
     this.providerAvailable = providerAvailable;
+    this.isProviderLive = isProviderLive;
     this.sortColumn = null;
     this.sortDirection = "ascending";
     // Two independent row states, the way the diagnostics panel draws its list:
@@ -153,8 +154,7 @@ class Monitor {
         },
         "jupyter-monitor:shutdown-all": {
           description: "Shut down every running kernel in the monitor.",
-          isAvailable: () =>
-            this.provider.getRunningKernels().some((kernel) => this.canShutdownKernel(kernel)),
+          isAvailable: () => this.runningKernels().some((kernel) => this.canShutdownKernel(kernel)),
           didDispatch: () => this.shutdownAll(),
         },
       }),
@@ -181,14 +181,19 @@ class Monitor {
           lumine.commands.invalidateAvailability();
         }
       }),
-      this.provider.observeActiveKernel((kernel) => {
-        if (this.destroyed) return;
-        this.activeKernel = kernel;
-        etch.update(this);
-        lumine.commands.invalidateAvailability();
-      }),
-      this.provider.onDidChangeKernels(() => this.watchKernels()),
     );
+    if (this.ownsProvider()) {
+      this.disposables.add(
+        this.provider.observeActiveKernel((kernel) => {
+          if (!this.ownsProvider()) return;
+          this.activeKernel = kernel;
+          etch.update(this);
+          lumine.commands.invalidateAvailability();
+        }),
+      );
+    }
+    if (this.ownsProvider())
+      this.disposables.add(this.provider.onDidChangeKernels(() => this.watchKernels()));
 
     const shutdownButton = this.element.querySelector(".monitor-shutdown-all");
     this.disposables.add(
@@ -230,8 +235,8 @@ class Monitor {
   // Each row shows a kernel's live state, which only that kernel announces, so
   // the table listens to every running kernel rather than to the provider alone.
   watchKernels() {
-    if (this.destroyed) return;
-    const kernels = new Set(this.kernels());
+    if (!this.ownsProvider()) return;
+    const kernels = new Set(this.runningKernels());
     for (const [kernel, subscription] of this.kernelSubscriptions) {
       if (!kernels.has(kernel)) {
         subscription.dispose();
@@ -241,7 +246,7 @@ class Monitor {
     for (const kernel of kernels) {
       if (!this.kernelSubscriptions.has(kernel) && kernel.onDidChangeStatus) {
         const update = () => {
-          if (!this.destroyed) {
+          if (this.ownsProvider() && this.kernelSubscriptions.has(kernel)) {
             etch.update(this);
             lumine.commands.invalidateAvailability();
           }
@@ -256,8 +261,24 @@ class Monitor {
     lumine.commands.invalidateAvailability();
   }
 
+  ownsProvider() {
+    return !this.destroyed && this.isProviderLive();
+  }
+
+  runningKernels() {
+    if (!this.ownsProvider()) return [];
+    const kernels = this.provider.getRunningKernels();
+    return this.ownsProvider() ? kernels : [];
+  }
+
+  filesForKernel(kernel) {
+    if (!this.ownsProvider()) return [];
+    const files = this.provider.getFilesForKernel(kernel);
+    return this.ownsProvider() ? files : [];
+  }
+
   kernels() {
-    const kernels = [...this.provider.getRunningKernels()];
+    const kernels = [...this.runningKernels()];
     if (!this.sortColumn) return kernels;
     const direction = this.sortDirection === "ascending" ? 1 : -1;
     return kernels
@@ -290,7 +311,7 @@ class Monitor {
       case "time":
         return executionDuration(kernel.lastExecutionTime);
       case "files":
-        return this.provider.getFilesForKernel(kernel).map(tildify).join(" | ") || null;
+        return this.filesForKernel(kernel).map(tildify).join(" | ") || null;
       default:
         return null;
     }
@@ -328,8 +349,8 @@ class Monitor {
   }
 
   liveKernel(kernel) {
-    if (this.destroyed || !kernel || kernel.isDestroyed?.()) return null;
-    return this.provider.getRunningKernels().includes(kernel) ? kernel : null;
+    if (!kernel || !this.runningKernels().includes(kernel) || kernel.isDestroyed?.()) return null;
+    return this.ownsProvider() ? kernel : null;
   }
 
   // A context command belongs to the clicked row, even when another kernel
@@ -364,13 +385,13 @@ class Monitor {
     const result = shutdown(kernel);
     const completion = Promise.resolve(result).finally(() => {
       this.pendingShutdowns.delete(kernel);
-      if (!this.destroyed) {
+      if (this.ownsProvider()) {
         etch.update(this);
         lumine.commands.invalidateAvailability();
       }
     });
     this.pendingShutdowns.set(kernel, completion);
-    if (!this.destroyed) {
+    if (this.ownsProvider()) {
       etch.update(this);
       lumine.commands.invalidateAvailability();
     }
@@ -378,7 +399,7 @@ class Monitor {
   }
 
   shutdownAll() {
-    const kernels = [...new Set(this.provider.getRunningKernels())];
+    const kernels = [...new Set(this.runningKernels())];
     return Promise.all(kernels.map((kernel) => this.shutdownKernel(kernel)));
   }
 
@@ -441,7 +462,7 @@ class Monitor {
     if (!this.liveKernel(kernel)) {
       return;
     }
-    for (const filePath of this.provider.getFilesForKernel(kernel)) {
+    for (const filePath of this.filesForKernel(kernel)) {
       if (isUnsavedFilePath(filePath)) {
         openUnsavedEditor(filePath);
       } else {
@@ -460,11 +481,13 @@ class Monitor {
     this.openFilesFor(kernel);
   }
 
-  renderFileLinks(files) {
+  renderFileLinks(kernel, files) {
     return files.map((filePath, index) => {
-      const openFile = isUnsavedFilePath(filePath)
-        ? () => openUnsavedEditor(filePath)
-        : () => openEditor(filePath);
+      const openFile = () => {
+        if (!this.liveKernel(kernel)) return;
+        if (isUnsavedFilePath(filePath)) openUnsavedEditor(filePath);
+        else openEditor(filePath);
+      };
 
       return (
         <span key={filePath}>
@@ -478,7 +501,7 @@ class Monitor {
   renderRow(kernel, currentKey, focusedKey) {
     const key = getKernelKey(kernel);
     const kernelName = kernel.displayName || "Unknown";
-    const files = this.provider.getFilesForKernel(kernel);
+    const files = this.filesForKernel(kernel);
     const classes = ["monitor-row", "data-table-row"];
     if (key === currentKey) {
       classes.push("current");
@@ -501,7 +524,7 @@ class Monitor {
         <td className="monitor-status">{getKernelStatus(kernel)}</td>
         <td className="monitor-count">{String(kernel.executionCount ?? 0)}</td>
         <td className="monitor-time">{kernel.lastExecutionTime || "N/A"}</td>
-        <td className="monitor-files">{this.renderFileLinks(files)}</td>
+        <td className="monitor-files">{this.renderFileLinks(kernel, files)}</td>
       </tr>
     );
   }
@@ -529,9 +552,7 @@ class Monitor {
               className="monitor-shutdown-all data-table-header-action native-key-bindings icon icon-x"
               dataset={{ tooltip: "Shutdown all" }}
               attributes={{ "aria-label": "Shutdown all" }}
-              disabled={
-                !this.provider.getRunningKernels().some((kernel) => this.canShutdownKernel(kernel))
-              }
+              disabled={!this.runningKernels().some((kernel) => this.canShutdownKernel(kernel))}
               onClick={() => this.shutdownAll()}
             />
           </div>
@@ -573,7 +594,9 @@ class Monitor {
             <background-tips>
               <ul className="centered background-message">
                 <li>
-                  {this.providerAvailable ? "No running kernels" : "Kernel service unavailable"}
+                  {this.providerAvailable && this.ownsProvider()
+                    ? "No running kernels"
+                    : "Kernel service unavailable"}
                 </li>
               </ul>
             </background-tips>
