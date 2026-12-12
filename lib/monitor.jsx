@@ -7,7 +7,7 @@ function addDomListener(element, event, handler) {
   return { dispose: () => element.removeEventListener(event, handler) };
 }
 const { CompositeDisposable } = require("lumine");
-const { isUnsavedFilePath, tildify } = require("./utils");
+const { unsavedEditorId, tildify } = require("./utils");
 
 const showKernelSpec = (kernel) => {
   lumine.notifications.addInfo("Kernel Spec", {
@@ -57,18 +57,10 @@ function executionDuration(value) {
   return Number.isFinite(duration) ? duration : null;
 }
 
-const openUnsavedEditor = (filePath) => {
-  const editor = lumine.workspace.getTextEditors().find((candidate) => {
-    const match = filePath.match(/\d+/);
-    return match ? String(candidate.id) === match[0] : false;
-  });
-  if (editor) {
-    lumine.workspace.open(editor, { searchAllPanes: true });
-  }
-};
-
-const openEditor = (filePath) => {
-  lumine.workspace.open(filePath, { searchAllPanes: true }).catch((error) => {
+const openEditor = (filePath, editorId = unsavedEditorId(filePath)) => {
+  const target = editorId === null ? filePath : lumine.workspace.getTextEditorForId(editorId);
+  if (!target) return;
+  lumine.workspace.open(target, { searchAllPanes: true }).catch((error) => {
     lumine.notifications.addError("Unable to open the kernel source", {
       detail: `Path: ${filePath}\n\n${error.message || String(error)}`,
     });
@@ -462,13 +454,7 @@ class Monitor {
     if (!this.liveKernel(kernel)) {
       return;
     }
-    for (const filePath of this.filesForKernel(kernel)) {
-      if (isUnsavedFilePath(filePath)) {
-        openUnsavedEditor(filePath);
-      } else {
-        openEditor(filePath);
-      }
-    }
+    for (const filePath of this.filesForKernel(kernel)) openEditor(filePath);
   }
 
   // The row opens the kernel's files. Its plain kernel-name cell is passive,
@@ -483,16 +469,16 @@ class Monitor {
 
   renderFileLinks(kernel, files) {
     return files.map((filePath, index) => {
+      const editorId = unsavedEditorId(filePath);
       const openFile = () => {
         if (!this.liveKernel(kernel)) return;
-        if (isUnsavedFilePath(filePath)) openUnsavedEditor(filePath);
-        else openEditor(filePath);
+        openEditor(filePath, editorId);
       };
 
       return (
         <span key={filePath}>
           {index === 0 ? "" : "  |  "}
-          <a onClick={openFile}>{isUnsavedFilePath(filePath) ? filePath : tildify(filePath)}</a>
+          <a onClick={openFile}>{editorId === null ? tildify(filePath) : filePath}</a>
         </span>
       );
     });

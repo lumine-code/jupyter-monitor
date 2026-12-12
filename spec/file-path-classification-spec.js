@@ -97,10 +97,25 @@ describe("Kernel monitor file path classification", () => {
       editors.push(editor);
       const pane = await showFiles([placeholder(editor.id)]);
       const link = lumine.views.getView(pane).querySelector(".monitor-files a");
+      const lookup = spyOn(lumine.workspace, "getTextEditorForId").and.callThrough();
       const open = spyOn(lumine.workspace, "open").and.callThrough();
       link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
+      expect(lookup).toHaveBeenCalledWith(String(editor.id));
       expect(open).toHaveBeenCalledWith(editor, { searchAllPanes: true });
     });
   }
+
+  it("never opens a stale placeholder as a path or substitutes an embedded editor", async () => {
+    const closed = await lumine.workspace.open();
+    const embedded = lumine.workspace.buildTextEditor({ mini: true });
+    editors.push(embedded);
+    const pane = await showFiles([closed, embedded].map((editor) => `Unsaved Editor ${editor.id}`));
+    closed.destroy();
+    const scan = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
+    const open = spyOn(lumine.workspace, "open").and.resolveTo();
+    await lumine.commands.dispatch(pane.getFocusTarget(), "jupyter-monitor:open-files");
+    expect(scan).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
 });
