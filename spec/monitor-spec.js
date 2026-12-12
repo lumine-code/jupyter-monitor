@@ -713,6 +713,25 @@ describe("kernel monitor", () => {
 describe("kernel monitor pane", () => {
   const MonitorPane = require("../lib/monitor-pane");
 
+  jasmine.itWithDocumentFocus(
+    "hands focus to the current table after a provider swap",
+    async () => {
+      const pane = new MonitorPane(fakeProvider([]));
+      try {
+        jasmine.attachToDOM(pane.element);
+        const previous = pane.getFocusTarget();
+        pane.element.focus();
+        expect(pane.focusFrame.pending).toBeTrue();
+        pane.setProvider(fakeProvider([fakeKernel("replacement")]));
+        expect(pane.getFocusTarget()).not.toBe(previous);
+        await window.waitForFrames(() => !pane.focusFrame.pending);
+        expect(pane.element.ownerDocument.activeElement).toBe(pane.getFocusTarget());
+      } finally {
+        pane.destroy();
+      }
+    },
+  );
+
   // Losing the kernel service destroys the item directly rather than through
   // `pane.destroyItem`, and a pane only drops an item that tells it so.
   it("leaves no tab behind when destroyed directly", () => {
