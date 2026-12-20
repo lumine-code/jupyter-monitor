@@ -392,6 +392,30 @@ describe("kernel monitor", () => {
     expect(rows()[1].classList.contains("focused")).toBe(true);
   });
 
+  it("keeps row selection commands on cores without shared scroll steps", () => {
+    const scrollbars = lumine.scrollbars;
+    const original = Object.getOwnPropertyDescriptor(scrollbars, "createPageScroller");
+    const bind = spyOn(scrollbars, "bindNavigation").and.callThrough();
+    Object.defineProperty(scrollbars, "createPageScroller", {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      component = new Monitor({ provider: fakeProvider([fakeKernel("Python"), fakeKernel("R")]) });
+      jasmine.attachToDOM(component.element);
+      flush(component);
+
+      expect(bind).not.toHaveBeenCalled();
+      lumine.commands.dispatch(component.element, "core:move-down");
+      flush(component);
+      expect(rows()[0].classList.contains("current")).toBeTrue();
+      expect(rows()[1].classList.contains("focused")).toBeTrue();
+    } finally {
+      if (original) Object.defineProperty(scrollbars, "createPageScroller", original);
+      else delete scrollbars.createPageScroller;
+    }
+  });
+
   it("steps off a mid-list current row in both directions", () => {
     const a = fakeKernel("A");
     const b = fakeKernel("B");
