@@ -176,7 +176,9 @@ class Monitor {
     );
     // Older cores bind arrows as well and would compete with row selection.
     if (typeof lumine.scrollbars.createPageScroller === "function") {
-      this.disposables.add(lumine.scrollbars.bindNavigation(this.element, { stepsOnly: true }));
+      this.disposables.add(
+        lumine.scrollbars.bindNavigation(this.element, { wheel: true, stepsOnly: true }),
+      );
     }
     if (this.ownsProvider()) {
       this.disposables.add(
