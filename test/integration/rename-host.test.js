@@ -22,10 +22,7 @@ describe("Monitor rename modal host", () => {
     lumine.commands.dispatch(editor.getElement(), "core:confirm");
     await view.destroyPromise;
     view.confirm();
-    assert.deepEqual(
-      confirmed.mock.calls.map((call) => call.arguments),
-      [["New session"]],
-    );
+    assert.deepEqual(globalThis.callArgs(confirmed), [["New session"]]);
     assert.equal(editor.isDestroyed(), true);
     assert.equal(lumine.textEditors.getEditors().length, baseline);
   });

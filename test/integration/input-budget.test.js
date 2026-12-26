@@ -34,10 +34,7 @@ describe("Monitor rename input budget", () => {
     assert.equal(view.dialog.getQueryStatus().available, true);
     assert.equal(view.confirmButton.disabled, false);
     view.confirm();
-    assert.deepEqual(
-      confirmed.mock.calls.map((call) => call.arguments),
-      [["new name"]],
-    );
+    assert.deepEqual(globalThis.callArgs(confirmed), [["new name"]]);
     assert.equal(view.closed, true);
   });
 });

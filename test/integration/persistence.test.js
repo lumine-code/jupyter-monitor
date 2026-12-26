@@ -106,7 +106,7 @@ describe("jupyter monitor pane persistence", () => {
     const emptyComponent = restored.component;
     etch.updateSync(emptyComponent);
 
-    assert.ok(emptyComponent.element.querySelectorAll(".monitor-row").length === 0);
+    assert.equal(emptyComponent.element.querySelectorAll(".monitor-row").length, 0);
     assert.equal(
       emptyComponent.element.querySelector(".panel-empty-state li").textContent,
       "Kernel service unavailable",

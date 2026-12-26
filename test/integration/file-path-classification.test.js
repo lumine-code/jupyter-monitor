@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -69,12 +68,7 @@ describe("Kernel monitor file path classification", () => {
     const open = testContext.mock.method(lumine.workspace, "open");
     link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        open.mock.calls,
-        [editor.getPath(), { searchAllPanes: true }],
-      ),
-    );
+    globalThis.assertCalledWith(open, editor.getPath(), { searchAllPanes: true });
   });
 
   it("opens a saved path with a placeholder-shaped directory from the row command", async (testContext) => {
@@ -82,12 +76,7 @@ describe("Kernel monitor file path classification", () => {
     const pane = await showFiles([editor.getPath()]);
     const open = testContext.mock.method(lumine.workspace, "open");
     await lumine.commands.dispatch(pane.getFocusTarget(), "jupyter-monitor:open-files");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        open.mock.calls,
-        [editor.getPath(), { searchAllPanes: true }],
-      ),
-    );
+    globalThis.assertCalledWith(open, editor.getPath(), { searchAllPanes: true });
   });
 
   it("opens the saved file from a click on its kernel row", async (testContext) => {
@@ -97,12 +86,7 @@ describe("Kernel monitor file path classification", () => {
     const open = testContext.mock.method(lumine.workspace, "open");
     row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        open.mock.calls,
-        [editor.getPath(), { searchAllPanes: true }],
-      ),
-    );
+    globalThis.assertCalledWith(open, editor.getPath(), { searchAllPanes: true });
   });
 
   for (const [kind, placeholder] of [
@@ -118,18 +102,8 @@ describe("Kernel monitor file path classification", () => {
       const open = testContext.mock.method(lumine.workspace, "open");
       link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          lookup.mock.calls,
-          [String(editor.id)],
-        ),
-      );
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          open.mock.calls,
-          [editor, { searchAllPanes: true }],
-        ),
-      );
+      globalThis.assertCalledWith(lookup, String(editor.id));
+      globalThis.assertCalledWith(open, editor, { searchAllPanes: true });
     });
   }
 

@@ -1,6 +1,5 @@
 const { describe, afterEach, it, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const etch = require("@lumine-code/etch");
 const Monitor = require("../../lib/monitor");
 
@@ -124,23 +123,14 @@ describe("kernel monitor", () => {
     const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     const before = component.element.scrollTop;
     lumine.commands.dispatch(component.element, "core:confirm");
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[kernel]],
-    );
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[component.element]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [[kernel]]);
+    assert.deepEqual(globalThis.callArgs(reveal), [[component.element]]);
     assert.equal(component.element.scrollTop, before);
     reveal.mock.resetCalls();
     lumine.commands.dispatch(component.element, "core:confirm");
     assert.equal(reveal.mock.callCount(), 0);
     lumine.commands.dispatch(component.element, "jupyter-monitor:open-files");
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[component.element]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[component.element]]);
   });
 
   it("keeps native button confirmation and kernel data actions outside navigation activity", (t) => {
@@ -163,7 +153,7 @@ describe("kernel monitor", () => {
     component = new Monitor({ provider: fakeProvider([]) });
     flush(component);
 
-    assert.ok(rows().length === 0);
+    assert.equal(rows().length, 0);
     // The header stays, so the panel does not look broken.
     assert.ok(component.element.querySelector(".monitor-header"));
     assert.equal(
@@ -187,7 +177,7 @@ describe("kernel monitor", () => {
 
     provider.setKernels([]);
     flush(component);
-    assert.ok(rows().length === 0);
+    assert.equal(rows().length, 0);
     assert.equal(
       component.element.querySelector(".panel-empty-state li").textContent,
       "No running kernels",
@@ -384,7 +374,7 @@ describe("kernel monitor", () => {
     // A tab no kernel serves tints nothing.
     provider.setActive(null);
     flush(component);
-    assert.ok(component.element.querySelectorAll(".monitor-row.current").length === 0);
+    assert.equal(component.element.querySelectorAll(".monitor-row.current").length, 0);
   });
 
   it("moves a keyboard cursor independently of the current row", () => {
@@ -541,7 +531,7 @@ describe("kernel monitor", () => {
     // Enter: the journey ends, the cursor goes with it.
     component.confirmFocused();
     flush(component);
-    assert.ok(component.element.querySelectorAll(".monitor-row.focused").length === 0);
+    assert.equal(component.element.querySelectorAll(".monitor-row.focused").length, 0);
     assert.ok(lumine.workspace.open.mock.callCount() > 0);
 
     // Enter with no cursor does nothing.
@@ -554,7 +544,7 @@ describe("kernel monitor", () => {
     flush(component);
     component.element.dispatchEvent(new FocusEvent("focusout", { relatedTarget: null }));
     flush(component);
-    assert.ok(component.element.querySelectorAll(".monitor-row.focused").length === 0);
+    assert.equal(component.element.querySelectorAll(".monitor-row.focused").length, 0);
   });
 
   it("redraws when a kernel reports a status change", () => {
@@ -582,7 +572,7 @@ describe("kernel monitor", () => {
     flush(component);
 
     assert.equal(rows().length, 1);
-    assert.ok(python.listenerCount() === 0);
+    assert.equal(python.listenerCount(), 0);
     assert.equal(r.listenerCount(), 1);
   });
 
@@ -607,18 +597,10 @@ describe("kernel monitor", () => {
     t.mock.method(lumine.notifications, "addError", () => {});
     await lumine.commands.dispatch(rows()[0], "jupyter-monitor:restart");
     await Promise.resolve();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.notifications.addError.mock.calls,
-        [
-          "Jupyter kernel command failed",
-          {
-            detail: "Kernel exited",
-            dismissable: true,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.notifications.addError, "Jupyter kernel command failed", {
+      detail: "Kernel exited",
+      dismissable: true,
+    });
   });
 
   it("reports a revoked wrapper's synchronous command failure", async (t) => {
@@ -631,18 +613,10 @@ describe("kernel monitor", () => {
     flush(component);
     t.mock.method(lumine.notifications, "addError", () => {});
     await lumine.commands.dispatch(component.element, "jupyter-monitor:interrupt");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.notifications.addError.mock.calls,
-        [
-          "Jupyter kernel command failed",
-          {
-            detail: "Kernel destroyed",
-            dismissable: true,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.notifications.addError, "Jupyter kernel command failed", {
+      detail: "Kernel destroyed",
+      dismissable: true,
+    });
   });
 
   it("lists the files a kernel serves", () => {
@@ -670,10 +644,7 @@ describe("kernel monitor", () => {
     await lumine.commands.dispatch(rows()[0], "jupyter-monitor:rename-session");
     assert.equal(rename.mock.callCount(), 0);
     await lumine.commands.dispatch(rows()[1], "jupyter-monitor:rename-session");
-    assert.deepEqual(
-      rename.mock.calls.map((call) => call.arguments),
-      [[remote]],
-    );
+    assert.deepEqual(globalThis.callArgs(rename), [[remote]]);
     remote.capabilities.rename = false;
     remote.emitStatus();
     flush(component);
@@ -723,18 +694,15 @@ describe("kernel monitor", () => {
       ]);
       t.mock.method(lumine.notifications, "addInfo", () => {});
       await lumine.commands.dispatch(target, "jupyter-monitor:show-kernel-spec");
-      assert.deepEqual(
-        lumine.notifications.addInfo.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(lumine.notifications.addInfo), [
         [
-          [
-            "Kernel Spec",
-            {
-              detail: JSON.stringify(clicked.kernelSpec, null, 2),
-              dismissable: true,
-            },
-          ],
+          "Kernel Spec",
+          {
+            detail: JSON.stringify(clicked.kernelSpec, null, 2),
+            dismissable: true,
+          },
         ],
-      );
+      ]);
       const rename = t.mock.method(component, "promptRename", () => {});
       for (const action of ["interrupt", "restart", "shutdown"]) {
         t.mock.method(current, action, () => {});
@@ -746,10 +714,7 @@ describe("kernel monitor", () => {
         assert.equal(focused[action].mock.callCount(), 0);
       }
       await lumine.commands.dispatch(target, "jupyter-monitor:rename-session");
-      assert.deepEqual(
-        rename.mock.calls.map((call) => call.arguments),
-        [[clicked]],
-      );
+      assert.deepEqual(globalThis.callArgs(rename), [[clicked]]);
       assert.equal(component.focusedKernel(), focused);
       assert.equal(component.currentKernel(), current);
     });
@@ -791,7 +756,7 @@ describe("kernel monitor", () => {
     component.destroy();
     component = null;
 
-    assert.ok(python.listenerCount() === 0);
+    assert.equal(python.listenerCount(), 0);
   });
 });
 

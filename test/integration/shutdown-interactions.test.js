@@ -1,6 +1,5 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Disposable, Emitter } = require("lumine");
 const etch = require("@lumine-code/etch");
 
@@ -80,10 +79,7 @@ describe("kernel monitor shutdown interactions", () => {
     assert.equal(mouse(link, "mousedown").defaultPrevented, true);
     assert.equal(clicked.shutdown.mock.callCount(), 0);
     mouse(link, "mouseup");
-    assert.deepEqual(
-      clicked.shutdown.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(clicked.shutdown), [[]]);
     assert.equal(current.shutdown.mock.callCount(), 0);
     assert.equal(focused.shutdown.mock.callCount(), 0);
     assert.equal(mouse(link, "auxclick").defaultPrevented, true);
@@ -127,10 +123,7 @@ describe("kernel monitor shutdown interactions", () => {
     assert.equal(replacement.shutdown.mock.callCount(), 0);
 
     mouse(rows()[1].querySelector(".monitor-status"), "mouseup");
-    assert.deepEqual(
-      replacement.shutdown.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(replacement.shutdown), [[]]);
   });
 
   it("rechecks provider ownership and destruction before shutting down a visible row", (t) => {
@@ -168,10 +161,7 @@ describe("kernel monitor shutdown interactions", () => {
     assert.equal(header.getAttribute("aria-sort"), "ascending");
     assert.equal(kernel.shutdown.mock.callCount(), 0);
     button.click();
-    assert.deepEqual(
-      kernel.shutdown.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(kernel.shutdown), [[]]);
     assert.equal(header.getAttribute("aria-sort"), "ascending");
   });
 
@@ -227,10 +217,7 @@ describe("kernel monitor shutdown interactions", () => {
 
     await lumine.commands.dispatch(shutdownAllButton(), "jupyter-monitor:shutdown-all");
     for (const kernel of [current, focused, other]) {
-      assert.deepEqual(
-        kernel.shutdown.mock.calls.map((call) => call.arguments),
-        [[]],
-      );
+      assert.deepEqual(globalThis.callArgs(kernel.shutdown), [[]]);
     }
     assert.equal(destroyed.shutdown.mock.callCount(), 0);
     assert.equal(component.currentKernel(), current);
@@ -250,10 +237,7 @@ describe("kernel monitor shutdown interactions", () => {
 
     await component.shutdownAll();
     for (const kernel of [first, second, third]) {
-      assert.deepEqual(
-        kernel.shutdown.mock.calls.map((call) => call.arguments),
-        [[]],
-      );
+      assert.deepEqual(globalThis.callArgs(kernel.shutdown), [[]]);
     }
     assert.deepEqual(provider.kernels, []);
   });
@@ -278,25 +262,14 @@ describe("kernel monitor shutdown interactions", () => {
 
     await component.shutdownAll();
     for (const kernel of [rejected, thrown, successful]) {
-      assert.deepEqual(
-        kernel.shutdown.mock.calls.map((call) => call.arguments),
-        [[]],
-      );
+      assert.deepEqual(globalThis.callArgs(kernel.shutdown), [[]]);
     }
     assert.equal(lumine.notifications.addError.mock.callCount(), 2);
     for (const detail of ["Remote offline", "Kernel exited"]) {
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          lumine.notifications.addError.mock.calls,
-          [
-            "Jupyter kernel command failed",
-            {
-              detail,
-              dismissable: true,
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(lumine.notifications.addError, "Jupyter kernel command failed", {
+        detail,
+        dismissable: true,
+      });
     }
   });
 
@@ -314,10 +287,7 @@ describe("kernel monitor shutdown interactions", () => {
     const command = lumine.commands.dispatch(row, "jupyter-monitor:shutdown");
     const all = component.shutdownAll();
     mouse(row, "mouseup");
-    assert.deepEqual(
-      kernel.shutdown.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(kernel.shutdown), [[]]);
 
     resolveShutdown();
     await completion;

@@ -59,12 +59,9 @@ describe("public session rename ownership", () => {
     views[0].miniEditor.setText("Renamed session");
     views[0].confirm();
     views[0].confirm();
-    assert.deepEqual(
-      session.rename.mock.calls.map((call) => call.arguments),
-      [["Renamed session"]],
-    );
+    assert.deepEqual(globalThis.callArgs(session.rename), [["Renamed session"]]);
     assert.equal(lumine.textEditors.getEditors().length, baseline);
-    assert.ok(pane.component.pendingRenames.size === 0);
+    assert.equal(pane.component.pendingRenames.size, 0);
   });
 
   it("cancels the rename input on generation replacement", () => {
@@ -90,7 +87,7 @@ describe("public session rename ownership", () => {
     assert.equal(view.dialog.isDestroyed(), true);
     assert.equal(editor.isDestroyed(), true);
     assert.equal(lumine.textEditors.getEditors().length, baseline);
-    assert.ok(pane.component.pendingRenames.size === 0);
+    assert.equal(pane.component.pendingRenames.size, 0);
     assert.equal(session.rename.mock.callCount(), 0);
   });
 
