@@ -336,14 +336,7 @@ describe("kernel monitor", () => {
     globalThis.attachToDOM(component.element);
     component.move(1);
     flush(component);
-    t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          value
-      )(Promise.resolve()),
-    );
+    t.mock.method(lumine.workspace, "open", globalThis.mockResult.value(Promise.resolve()));
     const header = headers()[1].querySelector("button");
     header.focus();
     await lumine.commands.dispatch(header, "core:confirm");
@@ -515,14 +508,7 @@ describe("kernel monitor", () => {
     provider.active = python;
     component = new Monitor({ provider });
     flush(component);
-    t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          value
-      )(Promise.resolve()),
-    );
+    t.mock.method(lumine.workspace, "open", globalThis.mockResult.value(Promise.resolve()));
 
     component.move(1);
     flush(component);
