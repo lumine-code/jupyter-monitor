@@ -1,10 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 
 describe("public session rename ownership", () => {
   let main, pane, events, views, session, edges, attachRename;
 
-  beforeEach(() => {
-    main = require("../lib/main");
+  beforeEach((t) => {
+    main = require("../../lib/main");
     main.initialize();
     main.activate();
     edges = new CompositeDisposable();
@@ -21,10 +23,10 @@ describe("public session rename ownership", () => {
       onDidChangeStatus: (callback) => events.on("status", callback),
       onDidChangeGeneration: (callback) => events.on("generation", callback),
       onDidDestroy: (callback) => events.on("destroy", callback),
-      rename: jasmine.createSpy("rename").and.resolveTo(true),
-      interrupt: jasmine.createSpy("interrupt"),
-      restart: jasmine.createSpy("restart"),
-      shutdown: jasmine.createSpy("shutdown"),
+      rename: t.mock.fn(async () => true),
+      interrupt: t.mock.fn(),
+      restart: t.mock.fn(),
+      shutdown: t.mock.fn(),
     };
     const provider = {
       getRunningKernels: () => [session],
@@ -37,9 +39,9 @@ describe("public session rename ownership", () => {
     };
     edges.add(main.consumeJupyterKernel(provider));
     pane = main.deserializeMonitorPane();
-    const RenameView = require("../lib/rename-view");
+    const RenameView = require("../../lib/rename-view");
     attachRename = RenameView.prototype.attach;
-    spyOn(RenameView.prototype, "attach").and.callFake(function () {
+    t.mock.method(RenameView.prototype, "attach", function () {
       views.push(this);
     });
   });
@@ -53,60 +55,63 @@ describe("public session rename ownership", () => {
   it("uses the public rename method once and releases its input editor", () => {
     const baseline = lumine.textEditors.getEditors().length;
     pane.component.promptRename(session);
-    expect(lumine.textEditors.getEditors().length).toBe(baseline);
+    assert.equal(lumine.textEditors.getEditors().length, baseline);
     views[0].miniEditor.setText("Renamed session");
     views[0].confirm();
     views[0].confirm();
-    expect(session.rename).toHaveBeenCalledOnceWith("Renamed session");
-    expect(lumine.textEditors.getEditors().length).toBe(baseline);
-    expect(pane.component.pendingRenames.size).toBe(0);
+    assert.deepEqual(
+      session.rename.mock.calls.map((call) => call.arguments),
+      [["Renamed session"]],
+    );
+    assert.equal(lumine.textEditors.getEditors().length, baseline);
+    assert.ok(pane.component.pendingRenames.size === 0);
   });
 
   it("cancels the rename input on generation replacement", () => {
     pane.component.promptRename(session);
     session.generation++;
     events.emit("generation", session.generation);
-    expect(views[0].closed).toBe(true);
+    assert.equal(views[0].closed, true);
     views[0].confirm();
-    expect(session.rename).not.toHaveBeenCalled();
+    assert.equal(session.rename.mock.callCount(), 0);
   });
 
   it("retires pending rename ownership when its modal panel is destroyed", async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const baseline = lumine.textEditors.getEditors().length;
     pane.component.promptRename(session);
     const view = views[0];
     attachRename.call(view);
     const editor = view.miniEditor;
-    expect(pane.component.pendingRenames.size).toBe(1);
+    assert.equal(pane.component.pendingRenames.size, 1);
     view.host.getPanel().destroy();
     await view.destroyPromise;
-    expect(view.closed).toBeTrue();
-    expect(view.dialog.isDestroyed()).toBeTrue();
-    expect(editor.isDestroyed()).toBeTrue();
-    expect(lumine.textEditors.getEditors().length).toBe(baseline);
-    expect(pane.component.pendingRenames.size).toBe(0);
-    expect(session.rename).not.toHaveBeenCalled();
+    assert.equal(view.closed, true);
+    assert.equal(view.dialog.isDestroyed(), true);
+    assert.equal(editor.isDestroyed(), true);
+    assert.equal(lumine.textEditors.getEditors().length, baseline);
+    assert.ok(pane.component.pendingRenames.size === 0);
+    assert.equal(session.rename.mock.callCount(), 0);
   });
 
   it("closes old rename inputs on provider withdrawal without shutting down sessions", () => {
     pane.component.promptRename(session);
     const previous = pane.component;
     edges.dispose();
-    expect(views[0].closed).toBe(true);
-    expect(previous.destroyed).toBe(true);
-    expect(pane.destroyed).not.toBe(true);
-    expect(pane.component.provider.getRunningKernels()).toEqual([]);
-    expect(session.shutdown).not.toHaveBeenCalled();
-    expect(session.rename).not.toHaveBeenCalled();
-    expect(events.handlersByEventName.status).toBeUndefined();
-    expect(events.handlersByEventName.generation).toBeUndefined();
+    assert.equal(views[0].closed, true);
+    assert.equal(previous.destroyed, true);
+    assert.notEqual(pane.destroyed, true);
+    assert.deepEqual(pane.component.provider.getRunningKernels(), []);
+    assert.equal(session.shutdown.mock.callCount(), 0);
+    assert.equal(session.rename.mock.callCount(), 0);
+    assert.equal(events.handlersByEventName.status, undefined);
+    assert.equal(events.handlersByEventName.generation, undefined);
   });
 
   it("does not build rename UI when the public capability is absent", () => {
     session.capabilities.rename = false;
     pane.component.promptRename(session);
-    expect(views).toEqual([]);
-    expect(session.rename).not.toHaveBeenCalled();
+    assert.deepEqual(views, []);
+    assert.equal(session.rename.mock.callCount(), 0);
   });
 });

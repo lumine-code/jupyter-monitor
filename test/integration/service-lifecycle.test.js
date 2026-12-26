@@ -1,10 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Disposable } = require("lumine");
 const etch = require("@lumine-code/etch");
 
 describe("monitor provider replacement", () => {
   let main;
   beforeEach(() => {
-    main = require("../lib/main");
+    main = require("../../lib/main");
     main.initialize();
     main.activate();
   });
@@ -28,11 +30,11 @@ describe("monitor provider replacement", () => {
     const replacementProvider = provider();
     const replacement = main.consumeJupyterKernel(replacementProvider);
     original.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(pane.component.provider).toBe(replacementProvider);
+    assert.notEqual(pane.destroyed, true);
+    assert.equal(pane.component.provider, replacementProvider);
     replacement.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(pane.component.provider.getRunningKernels()).toEqual([]);
+    assert.notEqual(pane.destroyed, true);
+    assert.deepEqual(pane.component.provider.getRunningKernels(), []);
   });
 
   it("keeps a same-object replacement edge until that edge is disposed", () => {
@@ -41,18 +43,18 @@ describe("monitor provider replacement", () => {
     const old = main.consumeJupyterKernel(current);
     const replacement = main.consumeJupyterKernel(current);
     old.dispose();
-    expect(pane.component.provider).toBe(current);
+    assert.equal(pane.component.provider, current);
     replacement.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(pane.component.provider.getRunningKernels()).toEqual([]);
+    assert.notEqual(pane.destroyed, true);
+    assert.deepEqual(pane.component.provider.getRunningKernels(), []);
   });
 
-  it("retires old row commands when its provider disappears", async () => {
+  it("retires old row commands when its provider disappears", async (t) => {
     const kernel = {
       id: "retired-kernel",
       displayName: "Retired",
       executionState: "idle",
-      interrupt: jasmine.createSpy("interrupt"),
+      interrupt: t.mock.fn(),
     };
     const service = {
       ...provider(),
@@ -63,32 +65,32 @@ describe("monitor provider replacement", () => {
     const previous = pane.component;
     etch.updateSync(previous);
     const row = previous.element.querySelector(".monitor-row");
-    expect(lumine.commands.canDispatch(row, "jupyter-monitor:interrupt")).toBeTrue();
+    assert.equal(lumine.commands.canDispatch(row, "jupyter-monitor:interrupt"), true);
 
     edge.dispose();
-    expect(previous.destroyed).toBeTrue();
-    expect(lumine.commands.canDispatch(row, "jupyter-monitor:interrupt")).toBeFalse();
+    assert.equal(previous.destroyed, true);
+    assert.equal(lumine.commands.canDispatch(row, "jupyter-monitor:interrupt"), false);
     await lumine.commands.dispatch(row, "jupyter-monitor:interrupt");
     previous.act((target) => target.interrupt(), { target: row });
-    expect(kernel.interrupt).not.toHaveBeenCalled();
-    expect(pane.component.providerAvailable).toBeFalse();
+    assert.equal(kernel.interrupt.mock.callCount(), 0);
+    assert.equal(pane.component.providerAvailable, false);
   });
 
-  it("reveals the pane immediately when the runtime is unavailable", () => {
-    const request = spyOn(lumine.packages, "requestService").and.resolveTo(true);
+  it("reveals the pane immediately when the runtime is unavailable", (t) => {
+    const request = t.mock.method(lumine.packages, "requestService", async () => true);
     main.toggleFocus();
     const pane = main.deserializeMonitorPane();
     const dock = lumine.workspace.getBottomDock();
-    expect(dock.isContentVisible()).toBeTrue();
-    expect(dock.getActivePaneItem()).toBe(pane);
-    expect(pane.component.providerAvailable).toBeFalse();
-    expect(request).not.toHaveBeenCalled();
+    assert.equal(dock.isContentVisible(), true);
+    assert.equal(dock.getActivePaneItem(), pane);
+    assert.equal(pane.component.providerAvailable, false);
+    assert.equal(request.mock.callCount(), 0);
   });
 
-  it("does not create UI after deactivation", () => {
-    const show = spyOn(lumine.workspace, "showDockItem");
+  it("does not create UI after deactivation", (t) => {
+    const show = t.mock.method(lumine.workspace, "showDockItem", () => {});
     main.deactivate();
     main.toggleFocus();
-    expect(show).not.toHaveBeenCalled();
+    assert.equal(show.mock.callCount(), 0);
   });
 });

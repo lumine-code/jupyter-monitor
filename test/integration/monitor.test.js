@@ -1,5 +1,8 @@
+const { describe, afterEach, it, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const etch = require("@lumine-code/etch");
-const Monitor = require("../lib/monitor");
+const Monitor = require("../../lib/monitor");
 
 // This panel used to live inside jupyter-repl and read its store directly. It
 // now sees kernels only through the `jupyter.kernel` service, so these specs
@@ -101,67 +104,73 @@ describe("kernel monitor", () => {
     });
     flush(component);
 
-    expect(rows().length).toBe(2);
-    expect(rows()[0].querySelector(".monitor-kernel").textContent).toBe("Python 3");
-    expect(headers().map((header) => header.textContent)).toEqual([
-      "Gateway",
-      "Kernel",
-      "Status",
-      "Count",
-      "Last Exec Time",
-      "Files",
-    ]);
-    expect(component.element.querySelector(".monitor-managements")).toBeNull();
+    assert.equal(rows().length, 2);
+    assert.equal(rows()[0].querySelector(".monitor-kernel").textContent, "Python 3");
+    assert.deepEqual(
+      headers().map((header) => header.textContent),
+      ["Gateway", "Kernel", "Status", "Count", "Last Exec Time", "Files"],
+    );
+    assert.equal(component.element.querySelector(".monitor-managements"), null);
   });
 
-  it("signals accepted Enter and open-files once even when the monitor has not scrolled", () => {
+  it("signals accepted Enter and open-files once even when the monitor has not scrolled", (t) => {
     const kernel = fakeKernel("Python");
     component = new Monitor({ provider: fakeProvider([kernel]) });
     flush(component);
-    jasmine.attachToDOM(component.element);
+    globalThis.attachToDOM(component.element);
     component.move(1);
     flush(component);
-    const open = spyOn(component, "openFilesFor");
-    const reveal = spyOn(lumine.scrollbars, "reveal");
+    const open = t.mock.method(component, "openFilesFor", () => {});
+    const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     const before = component.element.scrollTop;
     lumine.commands.dispatch(component.element, "core:confirm");
-    expect(open).toHaveBeenCalledOnceWith(kernel);
-    expect(reveal).toHaveBeenCalledOnceWith(component.element);
-    expect(component.element.scrollTop).toBe(before);
-    reveal.calls.reset();
+    assert.deepEqual(
+      open.mock.calls.map((call) => call.arguments),
+      [[kernel]],
+    );
+    assert.deepEqual(
+      reveal.mock.calls.map((call) => call.arguments),
+      [[component.element]],
+    );
+    assert.equal(component.element.scrollTop, before);
+    reveal.mock.resetCalls();
     lumine.commands.dispatch(component.element, "core:confirm");
-    expect(reveal).not.toHaveBeenCalled();
+    assert.equal(reveal.mock.callCount(), 0);
     lumine.commands.dispatch(component.element, "jupyter-monitor:open-files");
-    expect(reveal).toHaveBeenCalledOnceWith(component.element);
+    assert.deepEqual(
+      reveal.mock.calls.map((call) => call.arguments),
+      [[component.element]],
+    );
   });
 
-  it("keeps native button confirmation and kernel data actions outside navigation activity", () => {
+  it("keeps native button confirmation and kernel data actions outside navigation activity", (t) => {
     const kernel = fakeKernel("Python");
     component = new Monitor({ provider: fakeProvider([kernel]) });
     flush(component);
-    jasmine.attachToDOM(component.element);
+    globalThis.attachToDOM(component.element);
     component.move(1);
     flush(component);
-    const reveal = spyOn(lumine.scrollbars, "reveal");
-    const open = spyOn(component, "openFilesFor");
+    const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
+    const open = t.mock.method(component, "openFilesFor", () => {});
     lumine.commands.dispatch(headers()[1].querySelector("button"), "core:confirm");
     lumine.commands.dispatch(component.element, "jupyter-monitor:interrupt");
-    expect(kernel.interrupted).toBeTrue();
-    expect(open).not.toHaveBeenCalled();
-    expect(reveal).not.toHaveBeenCalled();
+    assert.equal(kernel.interrupted, true);
+    assert.equal(open.mock.callCount(), 0);
+    assert.equal(reveal.mock.callCount(), 0);
   });
 
   it("says nothing is running when nothing is", () => {
     component = new Monitor({ provider: fakeProvider([]) });
     flush(component);
 
-    expect(rows().length).toBe(0);
+    assert.ok(rows().length === 0);
     // The header stays, so the panel does not look broken.
-    expect(component.element.querySelector(".monitor-header")).toBeTruthy();
-    expect(component.element.querySelector(".panel-empty-state li").textContent).toBe(
+    assert.ok(component.element.querySelector(".monitor-header"));
+    assert.equal(
+      component.element.querySelector(".panel-empty-state li").textContent,
       "No running kernels",
     );
-    expect(component.element.querySelector("table .panel-empty-state")).toBeNull();
+    assert.equal(component.element.querySelector("table .panel-empty-state"), null);
   });
 
   it("updates the empty body when the provider starts and removes kernels", () => {
@@ -169,22 +178,23 @@ describe("kernel monitor", () => {
     component = new Monitor({ provider });
     flush(component);
     const header = component.element.querySelector("thead");
-    expect(component.element.querySelector(".panel-empty-state")).not.toBeNull();
+    assert.notEqual(component.element.querySelector(".panel-empty-state"), null);
 
     provider.setKernels([fakeKernel("Python 3")]);
     flush(component);
-    expect(rows().length).toBe(1);
-    expect(component.element.querySelector(".panel-empty-state")).toBeNull();
+    assert.equal(rows().length, 1);
+    assert.equal(component.element.querySelector(".panel-empty-state"), null);
 
     provider.setKernels([]);
     flush(component);
-    expect(rows().length).toBe(0);
-    expect(component.element.querySelector(".panel-empty-state li").textContent).toBe(
+    assert.ok(rows().length === 0);
+    assert.equal(
+      component.element.querySelector(".panel-empty-state li").textContent,
       "No running kernels",
     );
-    expect(component.element.querySelector("thead")).toBe(header);
+    assert.equal(component.element.querySelector("thead"), header);
     sort(1);
-    expect(headers()[1].getAttribute("aria-sort")).toBe("ascending");
+    assert.equal(headers()[1].getAttribute("aria-sort"), "ascending");
   });
 
   it("keeps provider order until a sortable column is chosen and exposes its direction", () => {
@@ -196,22 +206,26 @@ describe("kernel monitor", () => {
       ]),
     });
     flush(component);
-    expect(names()).toEqual(["Kernel 10", "Kernel 2", "Kernel 1"]);
-    expect(headers().filter((header) => header.getAttribute("aria-sort") === "none").length).toBe(
+    assert.deepEqual(names(), ["Kernel 10", "Kernel 2", "Kernel 1"]);
+    assert.equal(
+      headers().filter((header) => header.getAttribute("aria-sort") === "none").length,
       6,
     );
-    expect(headers().every((header) => header.scope === "col")).toBeTrue();
-    expect(headers()[5].querySelector("button")).not.toBeNull();
+    assert.equal(
+      headers().every((header) => header.scope === "col"),
+      true,
+    );
+    assert.notEqual(headers()[5].querySelector("button"), null);
 
     sort(1);
-    expect(names()).toEqual(["Kernel 1", "Kernel 2", "Kernel 10"]);
-    expect(headers()[1].getAttribute("aria-sort")).toBe("ascending");
+    assert.deepEqual(names(), ["Kernel 1", "Kernel 2", "Kernel 10"]);
+    assert.equal(headers()[1].getAttribute("aria-sort"), "ascending");
     sort(1);
-    expect(names()).toEqual(["Kernel 10", "Kernel 2", "Kernel 1"]);
-    expect(headers()[1].getAttribute("aria-sort")).toBe("descending");
+    assert.deepEqual(names(), ["Kernel 10", "Kernel 2", "Kernel 1"]);
+    assert.equal(headers()[1].getAttribute("aria-sort"), "descending");
     sort(0);
-    expect(headers()[0].getAttribute("aria-sort")).toBe("ascending");
-    expect(headers()[1].getAttribute("aria-sort")).toBe("none");
+    assert.equal(headers()[0].getAttribute("aria-sort"), "ascending");
+    assert.equal(headers()[1].getAttribute("aria-sort"), "none");
   });
 
   it("sorts counts numerically without changing provider order or reversing equal values", () => {
@@ -226,11 +240,14 @@ describe("kernel monitor", () => {
     flush(component);
 
     sort(3);
-    expect(names()).toEqual(["B", "C", "A", "D"]);
+    assert.deepEqual(names(), ["B", "C", "A", "D"]);
     sort(3);
-    expect(names()).toEqual(["D", "A", "B", "C"]);
-    expect(provider.kernels).toEqual(kernels);
-    expect(provider.kernels.map((kernel) => kernel.displayName)).toEqual(["A", "B", "C", "D"]);
+    assert.deepEqual(names(), ["D", "A", "B", "C"]);
+    assert.deepEqual(provider.kernels, kernels);
+    assert.deepEqual(
+      provider.kernels.map((kernel) => kernel.displayName),
+      ["A", "B", "C", "D"],
+    );
   });
 
   it("compares elapsed times across units and leaves unavailable times last in both directions", () => {
@@ -248,7 +265,7 @@ describe("kernel monitor", () => {
     flush(component);
 
     sort(4);
-    expect(names()).toEqual([
+    assert.deepEqual(names(), [
       "Zero",
       "Two seconds",
       "Ten seconds",
@@ -258,7 +275,7 @@ describe("kernel monitor", () => {
       "Unavailable",
     ]);
     sort(4);
-    expect(names()).toEqual([
+    assert.deepEqual(names(), [
       "One hour",
       "One minute",
       "Ten seconds",
@@ -285,13 +302,13 @@ describe("kernel monitor", () => {
     flush(component);
 
     sort(0);
-    expect(names()).toEqual(["C", "B", "A"]);
+    assert.deepEqual(names(), ["C", "B", "A"]);
     sort(2);
-    expect(names()).toEqual(["A", "C", "B"]);
+    assert.deepEqual(names(), ["A", "C", "B"]);
     sort(5);
-    expect(names()).toEqual(["B", "A", "C"]);
+    assert.deepEqual(names(), ["B", "A", "C"]);
     sort(5);
-    expect(names()).toEqual(["A", "B", "C"]);
+    assert.deepEqual(names(), ["A", "B", "C"]);
   });
 
   it("keeps current and focused kernel identities while navigation follows the sorted rows", () => {
@@ -301,44 +318,51 @@ describe("kernel monitor", () => {
     component = new Monitor({ provider: fakeProvider([a, b, c]) });
     component.move(1);
     flush(component);
-    expect(component.focusedKernel()).toBe(b);
+    assert.equal(component.focusedKernel(), b);
 
     sort(3);
-    expect(names()).toEqual(["B", "C", "A"]);
-    expect(rows()[0].classList.contains("focused")).toBeTrue();
-    expect(rows()[2].classList.contains("current")).toBeTrue();
+    assert.deepEqual(names(), ["B", "C", "A"]);
+    assert.equal(rows()[0].classList.contains("focused"), true);
+    assert.equal(rows()[2].classList.contains("current"), true);
     component.move(1);
     flush(component);
-    expect(component.focusedKernel()).toBe(c);
+    assert.equal(component.focusedKernel(), c);
 
     a.executionCount = 0;
     a.emitStatus();
     flush(component);
-    expect(names()).toEqual(["A", "B", "C"]);
-    expect(rows()[0].classList.contains("current")).toBeTrue();
-    expect(rows()[2].classList.contains("focused")).toBeTrue();
+    assert.deepEqual(names(), ["A", "B", "C"]);
+    assert.equal(rows()[0].classList.contains("current"), true);
+    assert.equal(rows()[2].classList.contains("focused"), true);
   });
 
-  it("leaves native header confirmation to its own button", async () => {
+  it("leaves native header confirmation to its own button", async (t) => {
     const python = fakeKernel("Python 3");
     const r = fakeKernel("R");
     component = new Monitor({
       provider: fakeProvider([python, r], new Map([[r, ["/tmp/report.R"]]])),
     });
     flush(component);
-    jasmine.attachToDOM(component.element);
+    globalThis.attachToDOM(component.element);
     component.move(1);
     flush(component);
-    spyOn(lumine.workspace, "open").and.returnValue(Promise.resolve());
+    t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (value) => () =>
+          value
+      )(Promise.resolve()),
+    );
     const header = headers()[1].querySelector("button");
     header.focus();
     await lumine.commands.dispatch(header, "core:confirm");
-    expect(lumine.workspace.open).not.toHaveBeenCalled();
+    assert.equal(lumine.workspace.open.mock.callCount(), 0);
     header.click();
     flush(component);
-    expect(document.activeElement).toBe(header);
-    expect(header.classList.contains("native-key-bindings")).toBeTrue();
-    expect(headers()[1].getAttribute("aria-sort")).toBe("ascending");
+    assert.equal(document.activeElement, header);
+    assert.equal(header.classList.contains("native-key-bindings"), true);
+    assert.equal(headers()[1].getAttribute("aria-sort"), "ascending");
   });
 
   it("tints the observed active kernel's row and follows tab switches", () => {
@@ -348,19 +372,19 @@ describe("kernel monitor", () => {
     component = new Monitor({ provider });
     flush(component);
 
-    expect(rows()[0].classList.contains("current")).toBe(true);
+    assert.equal(rows()[0].classList.contains("current"), true);
 
     // What jupyter-repl announces after the user switches to the R file.
     provider.setActive(r);
     flush(component);
 
-    expect(rows()[0].classList.contains("current")).toBe(false);
-    expect(rows()[1].classList.contains("current")).toBe(true);
+    assert.equal(rows()[0].classList.contains("current"), false);
+    assert.equal(rows()[1].classList.contains("current"), true);
 
     // A tab no kernel serves tints nothing.
     provider.setActive(null);
     flush(component);
-    expect(component.element.querySelectorAll(".monitor-row.current").length).toBe(0);
+    assert.ok(component.element.querySelectorAll(".monitor-row.current").length === 0);
   });
 
   it("moves a keyboard cursor independently of the current row", () => {
@@ -376,12 +400,12 @@ describe("kernel monitor", () => {
     // own mark.
     component.move(1);
     flush(component);
-    expect(rows()[0].classList.contains("current")).toBe(true);
-    expect(rows()[1].classList.contains("focused")).toBe(true);
+    assert.equal(rows()[0].classList.contains("current"), true);
+    assert.equal(rows()[1].classList.contains("focused"), true);
 
     component.move(-1);
     flush(component);
-    expect(rows()[0].classList.contains("focused")).toBe(true);
+    assert.equal(rows()[0].classList.contains("focused"), true);
 
     // With no cursor and no current row, the list is entered from the end
     // the key came from.
@@ -389,27 +413,27 @@ describe("kernel monitor", () => {
     component.focusedKey = null;
     component.move(-1);
     flush(component);
-    expect(rows()[1].classList.contains("focused")).toBe(true);
+    assert.equal(rows()[1].classList.contains("focused"), true);
   });
 
-  it("keeps row selection commands on cores without shared scroll steps", () => {
+  it("keeps row selection commands on cores without shared scroll steps", (t) => {
     const scrollbars = lumine.scrollbars;
     const original = Object.getOwnPropertyDescriptor(scrollbars, "createPageScroller");
-    const bind = spyOn(scrollbars, "bindNavigation").and.callThrough();
+    const bind = t.mock.method(scrollbars, "bindNavigation");
     Object.defineProperty(scrollbars, "createPageScroller", {
       value: undefined,
       configurable: true,
     });
     try {
       component = new Monitor({ provider: fakeProvider([fakeKernel("Python"), fakeKernel("R")]) });
-      jasmine.attachToDOM(component.element);
+      globalThis.attachToDOM(component.element);
       flush(component);
 
-      expect(bind).not.toHaveBeenCalled();
+      assert.equal(bind.mock.callCount(), 0);
       lumine.commands.dispatch(component.element, "core:move-down");
       flush(component);
-      expect(rows()[0].classList.contains("current")).toBeTrue();
-      expect(rows()[1].classList.contains("focused")).toBeTrue();
+      assert.equal(rows()[0].classList.contains("current"), true);
+      assert.equal(rows()[1].classList.contains("focused"), true);
     } finally {
       if (original) Object.defineProperty(scrollbars, "createPageScroller", original);
       else delete scrollbars.createPageScroller;
@@ -426,18 +450,18 @@ describe("kernel monitor", () => {
     flush(component);
     provider.setActive(b);
     flush(component);
-    expect(rows()[1].classList.contains("current")).toBe(true);
+    assert.equal(rows()[1].classList.contains("current"), true);
 
     // Current is the middle row: up reaches the row above it.
     component.move(-1);
     flush(component);
-    expect(rows()[0].classList.contains("focused")).toBe(true);
+    assert.equal(rows()[0].classList.contains("focused"), true);
 
     // And afresh, down reaches the row below it.
     component.focusedKey = null;
     component.move(1);
     flush(component);
-    expect(rows()[2].classList.contains("focused")).toBe(true);
+    assert.equal(rows()[2].classList.contains("focused"), true);
   });
 
   it("runs an action against the cursor, or the current row without one", () => {
@@ -450,45 +474,45 @@ describe("kernel monitor", () => {
 
     // No cursor: the current row is the target.
     component.act((kernel) => (kernel.acted = "current"));
-    expect(python.acted).toBe("current");
+    assert.equal(python.acted, "current");
 
     // Cursor placed and moved off the current row: it wins.
     component.move(1);
     component.move(1);
     component.act((kernel) => (kernel.acted = "focused"));
-    expect(r.acted).toBe("focused");
+    assert.equal(r.acted, "focused");
   });
 
-  it("opens the kernel's files on a row click while the kernel name stays plain", () => {
+  it("opens the kernel's files on a row click while the kernel name stays plain", (t) => {
     const python = fakeKernel("Python 3");
     const files = new Map([[python, ["/tmp/analysis.py"]]]);
     component = new Monitor({ provider: fakeProvider([python], files) });
     flush(component);
 
     const opened = [];
-    spyOn(lumine.workspace, "open").and.callFake((uri) => {
+    t.mock.method(lumine.workspace, "open", (uri) => {
       opened.push(uri);
       return Promise.resolve();
     });
-    spyOn(lumine.notifications, "addInfo");
+    t.mock.method(lumine.notifications, "addInfo", () => {});
 
     // A plain cell click jumps to the file.
     rows()[0]
       .querySelector(".monitor-status")
       .dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(opened.length).toBe(1);
+    assert.equal(opened.length, 1);
 
     const name = rows()[0].querySelector(".monitor-kernel");
-    expect(name.textContent).toBe("Python 3");
-    expect(name.querySelector("a, button")).toBeNull();
-    expect(name.hasAttribute("title")).toBeFalse();
-    expect(rows()[0].querySelector(".monitor-files a").hasAttribute("title")).toBeFalse();
+    assert.equal(name.textContent, "Python 3");
+    assert.equal(name.querySelector("a, button"), null);
+    assert.equal(name.hasAttribute("title"), false);
+    assert.equal(rows()[0].querySelector(".monitor-files a").hasAttribute("title"), false);
     name.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(opened.length).toBe(1);
-    expect(lumine.notifications.addInfo).not.toHaveBeenCalled();
+    assert.equal(opened.length, 1);
+    assert.equal(lumine.notifications.addInfo.mock.callCount(), 0);
   });
 
-  it("drops the cursor on confirm and on leaving the panel", () => {
+  it("drops the cursor on confirm and on leaving the panel", (t) => {
     const python = fakeKernel("Python 3");
     const r = fakeKernel("R");
     const provider = fakeProvider(
@@ -501,42 +525,49 @@ describe("kernel monitor", () => {
     provider.active = python;
     component = new Monitor({ provider });
     flush(component);
-    spyOn(lumine.workspace, "open").and.returnValue(Promise.resolve());
+    t.mock.method(
+      lumine.workspace,
+      "open",
+      (
+        (value) => () =>
+          value
+      )(Promise.resolve()),
+    );
 
     component.move(1);
     flush(component);
-    expect(component.element.querySelectorAll(".monitor-row.focused").length).toBe(1);
+    assert.equal(component.element.querySelectorAll(".monitor-row.focused").length, 1);
 
     // Enter: the journey ends, the cursor goes with it.
     component.confirmFocused();
     flush(component);
-    expect(component.element.querySelectorAll(".monitor-row.focused").length).toBe(0);
-    expect(lumine.workspace.open).toHaveBeenCalled();
+    assert.ok(component.element.querySelectorAll(".monitor-row.focused").length === 0);
+    assert.ok(lumine.workspace.open.mock.callCount() > 0);
 
     // Enter with no cursor does nothing.
-    lumine.workspace.open.calls.reset();
+    lumine.workspace.open.mock.resetCalls();
     component.confirmFocused();
-    expect(lumine.workspace.open).not.toHaveBeenCalled();
+    assert.equal(lumine.workspace.open.mock.callCount(), 0);
 
     // And leaving the panel clears it too.
     component.move(1);
     flush(component);
     component.element.dispatchEvent(new FocusEvent("focusout", { relatedTarget: null }));
     flush(component);
-    expect(component.element.querySelectorAll(".monitor-row.focused").length).toBe(0);
+    assert.ok(component.element.querySelectorAll(".monitor-row.focused").length === 0);
   });
 
   it("redraws when a kernel reports a status change", () => {
     const python = fakeKernel("Python 3");
     component = new Monitor({ provider: fakeProvider([python]) });
     flush(component);
-    expect(rows()[0].querySelector(".monitor-status").textContent).toBe("idle");
+    assert.equal(rows()[0].querySelector(".monitor-status").textContent, "idle");
 
     python.executionState = "busy";
     python.emitStatus();
     flush(component);
 
-    expect(rows()[0].querySelector(".monitor-status").textContent).toBe("busy");
+    assert.equal(rows()[0].querySelector(".monitor-status").textContent, "busy");
   });
 
   it("re-subscribes when the set of kernels changes", () => {
@@ -545,44 +576,52 @@ describe("kernel monitor", () => {
     const provider = fakeProvider([python]);
     component = new Monitor({ provider });
     flush(component);
-    expect(python.listenerCount()).toBe(1);
+    assert.equal(python.listenerCount(), 1);
 
     provider.setKernels([r]);
     flush(component);
 
-    expect(rows().length).toBe(1);
-    expect(python.listenerCount()).toBe(0);
-    expect(r.listenerCount()).toBe(1);
+    assert.equal(rows().length, 1);
+    assert.ok(python.listenerCount() === 0);
+    assert.equal(r.listenerCount(), 1);
   });
 
-  it("retains status subscriptions when only a file mapping changes", () => {
+  it("retains status subscriptions when only a file mapping changes", (t) => {
     const python = fakeKernel("Python 3");
-    spyOn(python, "onDidChangeStatus").and.callThrough();
+    t.mock.method(python, "onDidChangeStatus");
     const provider = fakeProvider([python]);
     component = new Monitor({ provider });
     flush(component);
     provider.setKernels([python]);
     flush(component);
-    expect(python.onDidChangeStatus).toHaveBeenCalledTimes(1);
-    expect(python.listenerCount()).toBe(1);
+    assert.equal(python.onDidChangeStatus.mock.callCount(), 1);
+    assert.equal(python.listenerCount(), 1);
   });
 
-  it("reports an asynchronous restart failure from the row command", async () => {
+  it("reports an asynchronous restart failure from the row command", async (t) => {
     const python = fakeKernel("Python 3", {
       restart: () => Promise.reject(new Error("Kernel exited")),
     });
     component = new Monitor({ provider: fakeProvider([python]) });
     flush(component);
-    spyOn(lumine.notifications, "addError");
+    t.mock.method(lumine.notifications, "addError", () => {});
     await lumine.commands.dispatch(rows()[0], "jupyter-monitor:restart");
     await Promise.resolve();
-    expect(lumine.notifications.addError).toHaveBeenCalledWith("Jupyter kernel command failed", {
-      detail: "Kernel exited",
-      dismissable: true,
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        lumine.notifications.addError.mock.calls,
+        [
+          "Jupyter kernel command failed",
+          {
+            detail: "Kernel exited",
+            dismissable: true,
+          },
+        ],
+      ),
+    );
   });
 
-  it("reports a revoked wrapper's synchronous command failure", async () => {
+  it("reports a revoked wrapper's synchronous command failure", async (t) => {
     const python = fakeKernel("Python 3", {
       interrupt: () => {
         throw new Error("Kernel destroyed");
@@ -590,12 +629,20 @@ describe("kernel monitor", () => {
     });
     component = new Monitor({ provider: fakeProvider([python]) });
     flush(component);
-    spyOn(lumine.notifications, "addError");
+    t.mock.method(lumine.notifications, "addError", () => {});
     await lumine.commands.dispatch(component.element, "jupyter-monitor:interrupt");
-    expect(lumine.notifications.addError).toHaveBeenCalledWith("Jupyter kernel command failed", {
-      detail: "Kernel destroyed",
-      dismissable: true,
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        lumine.notifications.addError.mock.calls,
+        [
+          "Jupyter kernel command failed",
+          {
+            detail: "Kernel destroyed",
+            dismissable: true,
+          },
+        ],
+      ),
+    );
   });
 
   it("lists the files a kernel serves", () => {
@@ -604,10 +651,10 @@ describe("kernel monitor", () => {
     component = new Monitor({ provider: fakeProvider([python], files) });
     flush(component);
 
-    expect(rows()[0].querySelector(".monitor-files").textContent).toContain("Unsaved Editor 7");
+    assert.ok(rows()[0].querySelector(".monitor-files").textContent.includes("Unsaved Editor 7"));
   });
 
-  it("offers a rename only for a session with the public capability", async () => {
+  it("offers a rename only for a session with the public capability", async (t) => {
     const local = fakeKernel("Python 3");
     const remote = fakeKernel("Remote", {
       gatewayName: "gateway-1",
@@ -617,18 +664,21 @@ describe("kernel monitor", () => {
     component = new Monitor({ provider: fakeProvider([local, remote]) });
     flush(component);
 
-    expect(lumine.commands.canDispatch(rows()[0], "jupyter-monitor:rename-session")).toBeFalse();
-    expect(lumine.commands.canDispatch(rows()[1], "jupyter-monitor:rename-session")).toBeTrue();
-    const rename = spyOn(component, "promptRename");
+    assert.equal(lumine.commands.canDispatch(rows()[0], "jupyter-monitor:rename-session"), false);
+    assert.equal(lumine.commands.canDispatch(rows()[1], "jupyter-monitor:rename-session"), true);
+    const rename = t.mock.method(component, "promptRename", () => {});
     await lumine.commands.dispatch(rows()[0], "jupyter-monitor:rename-session");
-    expect(rename).not.toHaveBeenCalled();
+    assert.equal(rename.mock.callCount(), 0);
     await lumine.commands.dispatch(rows()[1], "jupyter-monitor:rename-session");
-    expect(rename).toHaveBeenCalledOnceWith(remote);
+    assert.deepEqual(
+      rename.mock.calls.map((call) => call.arguments),
+      [[remote]],
+    );
     remote.capabilities.rename = false;
     remote.emitStatus();
     flush(component);
-    expect(lumine.commands.canDispatch(rows()[1], "jupyter-monitor:rename-session")).toBeFalse();
-    expect(rows()[1].querySelector(".monitor-gateway").textContent).toBe("gateway-1");
+    assert.equal(lumine.commands.canDispatch(rows()[1], "jupyter-monitor:rename-session"), false);
+    assert.equal(rows()[1].querySelector(".monitor-gateway").textContent, "gateway-1");
   });
 
   describe("row context commands", () => {
@@ -636,10 +686,10 @@ describe("kernel monitor", () => {
     let host;
 
     beforeEach(() => {
-      menu = lumine.contextMenu.add(require("../menus/main.json")["context-menu"]);
+      menu = lumine.contextMenu.add(require("../../menus/main.json")["context-menu"]);
       host = document.createElement("div");
       host.className = "jupyter-monitor";
-      jasmine.attachToDOM(host);
+      globalThis.attachToDOM(host);
     });
 
     afterEach(() => {
@@ -653,7 +703,7 @@ describe("kernel monitor", () => {
       flush(component);
     };
 
-    it("runs the clicked row's actions while another kernel is current and focused", async () => {
+    it("runs the clicked row's actions while another kernel is current and focused", async (t) => {
       const current = fakeKernel("Current");
       const focused = fakeKernel("Focused");
       const clicked = fakeKernel("Clicked", { capabilities: { rename: true }, rename() {} });
@@ -663,7 +713,7 @@ describe("kernel monitor", () => {
       const target = rows()[2].querySelector(".monitor-kernel");
       const template = lumine.contextMenu.templateForEvent({ target });
       const commands = template.map((item) => item.command).filter(Boolean);
-      expect(commands).toEqual([
+      assert.deepEqual(commands, [
         "jupyter-monitor:open-files",
         "jupyter-monitor:show-kernel-spec",
         "jupyter-monitor:interrupt",
@@ -671,29 +721,40 @@ describe("kernel monitor", () => {
         "jupyter-monitor:rename-session",
         "jupyter-monitor:shutdown",
       ]);
-      spyOn(lumine.notifications, "addInfo");
+      t.mock.method(lumine.notifications, "addInfo", () => {});
       await lumine.commands.dispatch(target, "jupyter-monitor:show-kernel-spec");
-      expect(lumine.notifications.addInfo).toHaveBeenCalledOnceWith("Kernel Spec", {
-        detail: JSON.stringify(clicked.kernelSpec, null, 2),
-        dismissable: true,
-      });
-      const rename = spyOn(component, "promptRename");
+      assert.deepEqual(
+        lumine.notifications.addInfo.mock.calls.map((call) => call.arguments),
+        [
+          [
+            "Kernel Spec",
+            {
+              detail: JSON.stringify(clicked.kernelSpec, null, 2),
+              dismissable: true,
+            },
+          ],
+        ],
+      );
+      const rename = t.mock.method(component, "promptRename", () => {});
       for (const action of ["interrupt", "restart", "shutdown"]) {
-        spyOn(current, action);
-        spyOn(focused, action);
-        spyOn(clicked, action);
+        t.mock.method(current, action, () => {});
+        t.mock.method(focused, action, () => {});
+        t.mock.method(clicked, action, () => {});
         await lumine.commands.dispatch(target, `jupyter-monitor:${action}`);
-        expect(clicked[action]).toHaveBeenCalledTimes(1);
-        expect(current[action]).not.toHaveBeenCalled();
-        expect(focused[action]).not.toHaveBeenCalled();
+        assert.equal(clicked[action].mock.callCount(), 1);
+        assert.equal(current[action].mock.callCount(), 0);
+        assert.equal(focused[action].mock.callCount(), 0);
       }
       await lumine.commands.dispatch(target, "jupyter-monitor:rename-session");
-      expect(rename).toHaveBeenCalledOnceWith(clicked);
-      expect(component.focusedKernel()).toBe(focused);
-      expect(component.currentKernel()).toBe(current);
+      assert.deepEqual(
+        rename.mock.calls.map((call) => call.arguments),
+        [[clicked]],
+      );
+      assert.equal(component.focusedKernel(), focused);
+      assert.equal(component.currentKernel(), current);
     });
 
-    it("never retargets an old row to the current kernel or a replacement with the same id", async () => {
+    it("never retargets an old row to the current kernel or a replacement with the same id", async (t) => {
       const current = fakeKernel("Current");
       const removed = fakeKernel("Removed");
       const provider = fakeProvider([current, removed]);
@@ -701,23 +762,23 @@ describe("kernel monitor", () => {
       const oldRow = rows()[1];
       const target = oldRow.querySelector(".monitor-status");
       const replacement = fakeKernel("Replacement", { id: removed.id });
-      spyOn(current, "interrupt");
-      spyOn(removed, "interrupt");
-      spyOn(replacement, "interrupt");
+      t.mock.method(current, "interrupt", () => {});
+      t.mock.method(removed, "interrupt", () => {});
+      t.mock.method(replacement, "interrupt", () => {});
       provider.setKernels([current, replacement]);
       flush(component);
 
-      expect(rows()[1]).not.toBe(oldRow);
-      expect(component.kernelForEvent({ target })).toBeNull();
-      expect(lumine.commands.canDispatch(target, "jupyter-monitor:interrupt")).toBeFalse();
+      assert.notEqual(rows()[1], oldRow);
+      assert.equal(component.kernelForEvent({ target }), null);
+      assert.equal(lumine.commands.canDispatch(target, "jupyter-monitor:interrupt"), false);
       await lumine.commands.dispatch(target, "jupyter-monitor:interrupt");
       component.act((kernel) => kernel.interrupt(), { target });
-      expect(current.interrupt).not.toHaveBeenCalled();
-      expect(removed.interrupt).not.toHaveBeenCalled();
-      expect(replacement.interrupt).not.toHaveBeenCalled();
+      assert.equal(current.interrupt.mock.callCount(), 0);
+      assert.equal(removed.interrupt.mock.callCount(), 0);
+      assert.equal(replacement.interrupt.mock.callCount(), 0);
 
       await lumine.commands.dispatch(rows()[1], "jupyter-monitor:interrupt");
-      expect(replacement.interrupt).toHaveBeenCalledTimes(1);
+      assert.equal(replacement.interrupt.mock.callCount(), 1);
     });
   });
 
@@ -725,31 +786,31 @@ describe("kernel monitor", () => {
     const python = fakeKernel("Python 3");
     component = new Monitor({ provider: fakeProvider([python]) });
     flush(component);
-    expect(python.listenerCount()).toBe(1);
+    assert.equal(python.listenerCount(), 1);
 
     component.destroy();
     component = null;
 
-    expect(python.listenerCount()).toBe(0);
+    assert.ok(python.listenerCount() === 0);
   });
 });
 
 describe("kernel monitor pane", () => {
-  const MonitorPane = require("../lib/monitor-pane");
+  const MonitorPane = require("../../lib/monitor-pane");
 
-  jasmine.itWithDocumentFocus(
+  globalThis.itWithDocumentFocus(
     "hands focus to the current table after a provider swap",
     async () => {
       const pane = new MonitorPane(fakeProvider([]));
       try {
-        jasmine.attachToDOM(pane.element);
+        globalThis.attachToDOM(pane.element);
         const previous = pane.getFocusTarget();
         pane.element.focus();
-        expect(pane.focusFrame.pending).toBeTrue();
+        assert.equal(pane.focusFrame.pending, true);
         pane.setProvider(fakeProvider([fakeKernel("replacement")]));
-        expect(pane.getFocusTarget()).not.toBe(previous);
+        assert.notEqual(pane.getFocusTarget(), previous);
         await window.waitForFrames(() => !pane.focusFrame.pending);
-        expect(pane.element.ownerDocument.activeElement).toBe(pane.getFocusTarget());
+        assert.equal(pane.element.ownerDocument.activeElement, pane.getFocusTarget());
       } finally {
         pane.destroy();
       }
@@ -763,16 +824,16 @@ describe("kernel monitor pane", () => {
     const workspacePane = lumine.workspace.getBottomDock().getActivePane();
     workspacePane.addItem(pane);
 
-    expect(workspacePane.getItems()).toContain(pane);
+    assert.ok(workspacePane.getItems().includes(pane));
 
     pane.destroy();
 
-    expect(workspacePane.getItems()).not.toContain(pane);
+    assert.ok(!workspacePane.getItems().includes(pane));
   });
 
   it("survives being destroyed twice", () => {
     const pane = new MonitorPane(fakeProvider([]));
     pane.destroy();
-    expect(() => pane.destroy()).not.toThrow();
+    assert.doesNotThrow(() => pane.destroy());
   });
 });

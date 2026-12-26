@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("monitor restoration before the real runtime bootstrap", () => {
@@ -6,7 +8,7 @@ describe("monitor restoration before the real runtime bootstrap", () => {
     for (const name of ["jupyter-monitor", "jupyter-repl"]) {
       if (lumine.packages.isPackageLoaded(name)) await lumine.packages.unloadPackage(name);
     }
-    pack = lumine.packages.loadPackage(path.resolve(__dirname, ".."));
+    pack = lumine.packages.loadPackage(path.resolve(__dirname, "../.."));
   });
   afterEach(async () => {
     subscription?.dispose();
@@ -18,22 +20,24 @@ describe("monitor restoration before the real runtime bootstrap", () => {
     await lumine.fileWatchClient.settlePendingTeardown();
   });
 
-  it("restores its own inert pane through the manifest and follows the runtime after activation", async () => {
-    const initialPackages = spyOn(lumine.packages, "hasActivatedInitialPackages").and.returnValue(
-      false,
+  it("restores its own inert pane through the manifest and follows the runtime after activation", async (t) => {
+    const initialPackages = t.mock.method(
+      lumine.packages,
+      "hasActivatedInitialPackages",
+      () => false,
     );
     monitor = lumine.deserializers.deserialize({ deserializer: "jupyter-monitor/MonitorPane" });
-    expect(monitor).toBeTruthy();
-    expect(pack.mainInitialized).toBe(true);
-    expect(pack.mainActivated).toBe(false);
-    expect(monitor.component.provider.getRunningKernels()).toEqual([]);
-    expect(monitor.serialize()).toEqual({ deserializer: "jupyter-monitor/MonitorPane" });
-    initialPackages.and.callThrough();
+    assert.ok(monitor);
+    assert.equal(pack.mainInitialized, true);
+    assert.equal(pack.mainActivated, false);
+    assert.deepEqual(monitor.component.provider.getRunningKernels(), []);
+    assert.deepEqual(monitor.serialize(), { deserializer: "jupyter-monitor/MonitorPane" });
+    initialPackages.mock.restore();
     await lumine.packages.activatePackage(pack.name);
     const runtime = await lumine.packages.activatePackage("jupyter-repl");
     for (let turn = 0; turn < 8; turn++) await Promise.resolve();
     const provider = runtime.mainModule.provideJupyterKernel();
-    expect(monitor.component.provider).toBe(provider);
+    assert.equal(monitor.component.provider, provider);
     const seen = [];
     subscription = provider.onDidChangeKernel((value) => seen.push(value));
     editor = await lumine.workspace.open();
@@ -51,8 +55,8 @@ describe("monitor restoration before the real runtime bootstrap", () => {
     store.newKernel(kernel, `Unsaved Editor ${editor.id}`, editor, editor.getGrammar());
     store.updateEditor(editor);
     store.updateActivePaneItem(editor);
-    expect(seen.at(-1)).toBe(kernel.getPluginWrapper());
-    expect(provider.getActiveKernel()).toBe(kernel.getPluginWrapper());
-    expect(monitor.component.provider.getRunningKernels()).toContain(kernel.getPluginWrapper());
+    assert.equal(seen.at(-1), kernel.getPluginWrapper());
+    assert.equal(provider.getActiveKernel(), kernel.getPluginWrapper());
+    assert.ok(monitor.component.provider.getRunningKernels().includes(kernel.getPluginWrapper()));
   });
 });

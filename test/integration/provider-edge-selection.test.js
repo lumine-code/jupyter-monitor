@@ -1,15 +1,16 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { CompositeDisposable, Disposable } = require("lumine");
 
 describe("Monitor surviving provider connections", () => {
   let leases, pane;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    spyOn(lumine.clipboard, "write");
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    t.mock.method(lumine.clipboard, "write", () => {});
     leases = [];
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("jupyter-monitor");
   });
   afterEach(async () => {
@@ -19,13 +20,13 @@ describe("Monitor surviving provider connections", () => {
       await lumine.packages.unloadPackage("jupyter-monitor");
     await lumine.fileWatchClient.settlePendingTeardown();
   });
-  function provider(name) {
+  function provider(t, name) {
     const kernel = {
       id: "owned-" + name,
       displayName: name,
       executionState: "idle",
       kernelSpec: {},
-      interrupt: jasmine.createSpy("interrupt " + name).and.resolveTo(),
+      interrupt: t.mock.fn(async () => {}),
     };
     return {
       kernel,
@@ -50,40 +51,41 @@ describe("Monitor surviving provider connections", () => {
   const flush = () =>
     new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   async function interrupt(service) {
-    expect(pane.element.querySelector(".monitor-kernel")?.textContent).toBe(
+    assert.equal(
+      pane.element.querySelector(".monitor-kernel")?.textContent,
       service.kernel.displayName,
     );
     await lumine.commands.dispatch(pane.getFocusTarget(), "jupyter-monitor:interrupt");
-    expect(service.kernel.interrupt).toHaveBeenCalledTimes(1);
+    assert.equal(service.kernel.interrupt.mock.callCount(), 1);
   }
-  it("keeps a shared provider's row and command after its newest connection retires", async () => {
-    const service = provider("shared");
-    const watchActive = spyOn(service, "observeActiveKernel").and.callThrough();
+  it("keeps a shared provider's row and command after its newest connection retires", async (t) => {
+    const service = provider(t, "shared");
+    const watchActive = t.mock.method(service, "observeActiveKernel");
     provide(service);
     const latest = provide(service);
     await open();
     latest.dispose();
     await flush();
-    expect(watchActive).toHaveBeenCalledTimes(1);
+    assert.equal(watchActive.mock.callCount(), 1);
     await interrupt(service);
   });
-  it("restores the surviving provider's row and command when its replacement retires", async () => {
-    const a = provider("original"),
-      b = provider("replacement");
+  it("restores the surviving provider's row and command when its replacement retires", async (t) => {
+    const a = provider(t, "original"),
+      b = provider(t, "replacement");
     provide(a);
     const replacement = provide(b);
     await open();
     replacement.dispose();
     await flush();
     await interrupt(a);
-    expect(b.kernel.interrupt).not.toHaveBeenCalled();
+    assert.equal(b.kernel.interrupt.mock.callCount(), 0);
   });
-  it("rejects the retiring row during earlier activation cleanup and binds the surviving row", async () => {
-    const surviving = provider("surviving");
-    const retiring = provider("retiring");
-    const disconnectActive = jasmine.createSpy("disconnect active kernel");
-    const disconnectList = jasmine.createSpy("disconnect kernel list");
-    const disconnectStatus = jasmine.createSpy("disconnect kernel status");
+  it("rejects the retiring row during earlier activation cleanup and binds the surviving row", async (t) => {
+    const surviving = provider(t, "surviving");
+    const retiring = provider(t, "retiring");
+    const disconnectActive = t.mock.fn();
+    const disconnectList = t.mock.fn();
+    const disconnectStatus = t.mock.fn();
     retiring.getFilesForKernel = () => ["C:/owned/monitor-retired.py"];
     let activeChanged, listChanged, statusChanged;
     retiring.observeActiveKernel = (callback) => {
@@ -99,7 +101,7 @@ describe("Monitor surviving provider connections", () => {
       statusChanged = callback;
       return new Disposable(disconnectStatus);
     };
-    const running = spyOn(retiring, "getRunningKernels").and.callThrough();
+    const running = t.mock.method(retiring, "getRunningKernels");
     provide(surviving);
     const hub = lumine.packages.serviceHub;
     const publications = { registrations: new CompositeDisposable() };
@@ -125,32 +127,32 @@ describe("Monitor surviving provider connections", () => {
     hub.provideForActivation("jupyter.kernel", { "1.0.0": retiring }, publications);
     await open();
     row = pane.element.querySelector(".monitor-row.current");
-    expect(row?.querySelector(".monitor-kernel")?.textContent).toBe("retiring");
+    assert.equal(row?.querySelector(".monitor-kernel")?.textContent, "retiring");
     pane.focus();
-    const openSource = spyOn(lumine.workspace, "open").and.resolveTo();
-    running.calls.reset();
+    const openSource = t.mock.method(lumine.workspace, "open", async () => {});
+    running.mock.resetCalls();
 
     publications.registrations.dispose();
     await command;
 
-    expect(available).toBeFalse();
-    expect(running).not.toHaveBeenCalled();
-    expect(openSource).not.toHaveBeenCalled();
-    expect(retiring.kernel.interrupt).not.toHaveBeenCalled();
-    expect(disconnectActive).toHaveBeenCalledTimes(1);
-    expect(disconnectList).toHaveBeenCalledTimes(1);
-    expect(disconnectStatus).toHaveBeenCalledTimes(1);
+    assert.equal(available, false);
+    assert.equal(running.mock.callCount(), 0);
+    assert.equal(openSource.mock.callCount(), 0);
+    assert.equal(retiring.kernel.interrupt.mock.callCount(), 0);
+    assert.equal(disconnectActive.mock.callCount(), 1);
+    assert.equal(disconnectList.mock.callCount(), 1);
+    assert.equal(disconnectStatus.mock.callCount(), 1);
     await flush();
-    expect(pane.element.ownerDocument.activeElement).toBe(pane.getFocusTarget());
+    assert.equal(pane.element.ownerDocument.activeElement, pane.getFocusTarget());
     await interrupt(surviving);
   });
-  it("keeps a newer view when it connects during the previous provider's subscription", async () => {
-    provide(provider("initial"));
+  it("keeps a newer view when it connects during the previous provider's subscription", async (t) => {
+    provide(provider(t, "initial"));
     await open();
-    const intermediate = provider("intermediate");
-    const final = provider("final");
-    const disconnect = jasmine.createSpy("disconnect intermediate observation");
-    const watchIntermediate = spyOn(intermediate, "onDidChangeKernels").and.callThrough();
+    const intermediate = provider(t, "intermediate");
+    const final = provider(t, "final");
+    const disconnect = t.mock.fn();
+    const watchIntermediate = t.mock.method(intermediate, "onDidChangeKernels");
     let newest;
     intermediate.observeActiveKernel = (callback) => {
       newest ??= provide(final);
@@ -161,23 +163,23 @@ describe("Monitor surviving provider connections", () => {
     provide(intermediate);
     await flush();
 
-    expect(pane.component.provider).toBe(final);
-    expect(disconnect).toHaveBeenCalledTimes(1);
-    expect(watchIntermediate).not.toHaveBeenCalled();
+    assert.equal(pane.component.provider, final);
+    assert.equal(disconnect.mock.callCount(), 1);
+    assert.equal(watchIntermediate.mock.callCount(), 0);
     await interrupt(final);
     newest.dispose();
     await flush();
     await interrupt(intermediate);
   });
-  it("keeps the ordinary latest live provider as the command target", async () => {
-    const a = provider("original"),
-      b = provider("replacement");
+  it("keeps the ordinary latest live provider as the command target", async (t) => {
+    const a = provider(t, "original"),
+      b = provider(t, "replacement");
     const first = provide(a);
     provide(b);
     await open();
     first.dispose();
     await flush();
     await interrupt(b);
-    expect(a.kernel.interrupt).not.toHaveBeenCalled();
+    assert.equal(a.kernel.interrupt.mock.callCount(), 0);
   });
 });

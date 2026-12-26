@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -7,14 +10,13 @@ describe("Kernel monitor file path classification", () => {
   let directory, temporaryRoot, edges, editors;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(temporaryRoot, "monitor-file-link-")),
     );
     edges = [];
     editors = [];
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("jupyter-monitor");
   });
 
@@ -60,62 +62,87 @@ describe("Kernel monitor file path classification", () => {
     return lumine.workspace.open("lumine://jupyter-monitor");
   }
 
-  it("opens a saved filename containing the unsaved placeholder from its file link", async () => {
+  it("opens a saved filename containing the unsaved placeholder from its file link", async (testContext) => {
     const editor = await openSaved("Unsaved Editor 12345.py");
     const pane = await showFiles([editor.getPath()]);
     const link = lumine.views.getView(pane).querySelector(".monitor-files a");
-    const open = spyOn(lumine.workspace, "open").and.callThrough();
+    const open = testContext.mock.method(lumine.workspace, "open");
     link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
-    expect(open).toHaveBeenCalledWith(editor.getPath(), { searchAllPanes: true });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        open.mock.calls,
+        [editor.getPath(), { searchAllPanes: true }],
+      ),
+    );
   });
 
-  it("opens a saved path with a placeholder-shaped directory from the row command", async () => {
+  it("opens a saved path with a placeholder-shaped directory from the row command", async (testContext) => {
     const editor = await openSaved(path.join("Unsaved Editor 12345", "script.py"));
     const pane = await showFiles([editor.getPath()]);
-    const open = spyOn(lumine.workspace, "open").and.callThrough();
+    const open = testContext.mock.method(lumine.workspace, "open");
     await lumine.commands.dispatch(pane.getFocusTarget(), "jupyter-monitor:open-files");
-    expect(open).toHaveBeenCalledWith(editor.getPath(), { searchAllPanes: true });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        open.mock.calls,
+        [editor.getPath(), { searchAllPanes: true }],
+      ),
+    );
   });
 
-  it("opens the saved file from a click on its kernel row", async () => {
+  it("opens the saved file from a click on its kernel row", async (testContext) => {
     const editor = await openSaved("prefix Unsaved Editor 12345 suffix.py");
     const pane = await showFiles([editor.getPath()]);
     const row = lumine.views.getView(pane).querySelector(".monitor-row");
-    const open = spyOn(lumine.workspace, "open").and.callThrough();
+    const open = testContext.mock.method(lumine.workspace, "open");
     row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
-    expect(open).toHaveBeenCalledWith(editor.getPath(), { searchAllPanes: true });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        open.mock.calls,
+        [editor.getPath(), { searchAllPanes: true }],
+      ),
+    );
   });
 
   for (const [kind, placeholder] of [
     ["spaces", (id) => `Unsaved Editor ${id}`],
     ["tabs", (id) => `Unsaved\tEditor\t${id}`],
   ]) {
-    it(`keeps the existing ${kind} and ID lookup for a complete unsaved placeholder`, async () => {
+    it(`keeps the existing ${kind} and ID lookup for a complete unsaved placeholder`, async (testContext) => {
       const editor = await lumine.workspace.open();
       editors.push(editor);
       const pane = await showFiles([placeholder(editor.id)]);
       const link = lumine.views.getView(pane).querySelector(".monitor-files a");
-      const lookup = spyOn(lumine.workspace, "getTextEditorForId").and.callThrough();
-      const open = spyOn(lumine.workspace, "open").and.callThrough();
+      const lookup = testContext.mock.method(lumine.workspace, "getTextEditorForId");
+      const open = testContext.mock.method(lumine.workspace, "open");
       link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
-      expect(lookup).toHaveBeenCalledWith(String(editor.id));
-      expect(open).toHaveBeenCalledWith(editor, { searchAllPanes: true });
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          lookup.mock.calls,
+          [String(editor.id)],
+        ),
+      );
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          open.mock.calls,
+          [editor, { searchAllPanes: true }],
+        ),
+      );
     });
   }
 
-  it("never opens a stale placeholder as a path or substitutes an embedded editor", async () => {
+  it("never opens a stale placeholder as a path or substitutes an embedded editor", async (testContext) => {
     const closed = await lumine.workspace.open();
     const embedded = lumine.workspace.buildTextEditor({ mini: true });
     editors.push(embedded);
     const pane = await showFiles([closed, embedded].map((editor) => `Unsaved Editor ${editor.id}`));
     closed.destroy();
-    const scan = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
-    const open = spyOn(lumine.workspace, "open").and.resolveTo();
+    const scan = testContext.mock.method(lumine.workspace, "getTextEditors");
+    const open = testContext.mock.method(lumine.workspace, "open", async () => {});
     await lumine.commands.dispatch(pane.getFocusTarget(), "jupyter-monitor:open-files");
-    expect(scan).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
+    assert.equal(scan.mock.callCount(), 0);
+    assert.equal(open.mock.callCount(), 0);
   });
 });

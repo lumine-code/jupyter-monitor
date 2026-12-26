@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const etch = require("@lumine-code/etch");
-const manifest = require("../package.json");
+const manifest = require("../../package.json");
 let main;
-const { MONITOR_URI } = require("../lib/utils");
+const { MONITOR_URI } = require("../../lib/utils");
 let MonitorPane;
 
 const DESERIALIZER = "jupyter-monitor/MonitorPane";
@@ -34,8 +36,8 @@ describe("jupyter monitor pane persistence", () => {
   beforeEach(async () => {
     if (lumine.packages.isPackageLoaded("jupyter-monitor"))
       await lumine.packages.unloadPackage("jupyter-monitor");
-    main = require("../lib/main");
-    MonitorPane = require("../lib/monitor-pane");
+    main = require("../../lib/main");
+    MonitorPane = require("../../lib/monitor-pane");
   });
 
   afterEach(async () => {
@@ -51,33 +53,33 @@ describe("jupyter monitor pane persistence", () => {
   });
 
   it("declares the namespaced deserializer and serializes only its identity", () => {
-    expect(manifest.deserializers).toEqual({
+    assert.deepEqual(manifest.deserializers, {
       [DESERIALIZER]: "deserializeMonitorPane",
     });
 
     main.initialize();
     const restored = main.deserializeMonitorPane();
 
-    expect(restored.serialize()).toEqual(STATE);
-    expect(restored.getDefaultLocation()).toBe("bottom");
-    expect(restored.getAllowedLocations()).toEqual(["bottom"]);
+    assert.deepEqual(restored.serialize(), STATE);
+    assert.equal(restored.getDefaultLocation(), "bottom");
+    assert.deepEqual(restored.getAllowedLocations(), ["bottom"]);
   });
 
-  it("round-trips through the manifest-registered proxy before activation", () => {
+  it("round-trips through the manifest-registered proxy before activation", (t) => {
     const source = new MonitorPane();
     const state = source.serialize();
     source.destroy();
 
-    spyOn(lumine.packages, "hasActivatedInitialPackages").and.returnValue(false);
-    loadedPackage = lumine.packages.loadPackage(path.resolve(__dirname, ".."));
+    t.mock.method(lumine.packages, "hasActivatedInitialPackages", () => false);
+    loadedPackage = lumine.packages.loadPackage(path.resolve(__dirname, "../.."));
 
     const restored = lumine.deserializers.deserialize(state);
 
-    expect(restored).toBeTruthy();
-    expect(restored.serialize()).toEqual(state);
-    expect(lumine.deserializers.deserialize(restored.serialize())).toBe(restored);
-    expect(loadedPackage.mainInitialized).toBe(true);
-    expect(loadedPackage.mainActivated).toBe(false);
+    assert.ok(restored);
+    assert.deepEqual(restored.serialize(), state);
+    assert.equal(lumine.deserializers.deserialize(restored.serialize()), restored);
+    assert.equal(loadedPackage.mainInitialized, true);
+    assert.equal(loadedPackage.mainActivated, false);
   });
 
   it("keeps the restored singleton through activation and recreates it after close", async () => {
@@ -87,14 +89,15 @@ describe("jupyter monitor pane persistence", () => {
     main.activate();
     const opened = await lumine.workspace.open(MONITOR_URI, { searchAllPanes: true });
 
-    expect(opened).toBe(restored);
-    expect(
+    assert.equal(opened, restored);
+    assert.equal(
       lumine.workspace.getPaneItems().filter((item) => item.getURI?.() === MONITOR_URI).length,
-    ).toBe(1);
+      1,
+    );
 
     restored.destroy();
     const reopened = main.deserializeMonitorPane();
-    expect(reopened).not.toBe(restored);
+    assert.notEqual(reopened, restored);
   });
 
   it("restores an empty shell synchronously and swaps in a late provider", async () => {
@@ -103,28 +106,30 @@ describe("jupyter monitor pane persistence", () => {
     const emptyComponent = restored.component;
     etch.updateSync(emptyComponent);
 
-    expect(emptyComponent.element.querySelectorAll(".monitor-row").length).toBe(0);
-    expect(emptyComponent.element.querySelector(".panel-empty-state li").textContent).toBe(
+    assert.ok(emptyComponent.element.querySelectorAll(".monitor-row").length === 0);
+    assert.equal(
+      emptyComponent.element.querySelector(".panel-empty-state li").textContent,
       "Kernel service unavailable",
     );
 
     main.activate();
-    expect(await lumine.workspace.open(MONITOR_URI, { searchAllPanes: true })).toBe(restored);
+    assert.equal(await lumine.workspace.open(MONITOR_URI, { searchAllPanes: true }), restored);
     const provider = fakeProvider();
     const service = main.consumeJupyterKernel(provider);
     etch.updateSync(restored.component);
 
-    expect(restored.component).not.toBe(emptyComponent);
-    expect(restored.component.provider).toBe(provider);
-    expect(restored.component.element.querySelectorAll(".monitor-row").length).toBe(1);
-    expect(restored.component.element.querySelector(".panel-empty-state")).toBeNull();
+    assert.notEqual(restored.component, emptyComponent);
+    assert.equal(restored.component.provider, provider);
+    assert.equal(restored.component.element.querySelectorAll(".monitor-row").length, 1);
+    assert.equal(restored.component.element.querySelector(".panel-empty-state"), null);
 
     service.dispose();
-    expect(restored.destroyed).not.toBe(true);
-    expect(lumine.workspace.getPaneItems()).toContain(restored);
-    expect(restored.component.provider.getRunningKernels()).toEqual([]);
+    assert.notEqual(restored.destroyed, true);
+    assert.ok(lumine.workspace.getPaneItems().includes(restored));
+    assert.deepEqual(restored.component.provider.getRunningKernels(), []);
     etch.updateSync(restored.component);
-    expect(restored.component.element.querySelector(".panel-empty-state li").textContent).toBe(
+    assert.equal(
+      restored.component.element.querySelector(".panel-empty-state li").textContent,
       "Kernel service unavailable",
     );
   });
@@ -132,8 +137,8 @@ describe("jupyter monitor pane persistence", () => {
   it("opens a real empty table while a provider is unavailable", async () => {
     main.activate();
     const opened = await lumine.workspace.open(MONITOR_URI, { searchAllPanes: true });
-    expect(opened).toBeTruthy();
-    expect(opened.serialize()).toEqual(STATE);
-    expect(opened.component.provider.getRunningKernels()).toEqual([]);
+    assert.ok(opened);
+    assert.deepEqual(opened.serialize(), STATE);
+    assert.deepEqual(opened.component.provider.getRunningKernels(), []);
   });
 });
