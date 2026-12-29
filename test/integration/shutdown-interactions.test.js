@@ -42,6 +42,11 @@ function mouse(target, type, button = 1) {
   return event;
 }
 
+function middleClick(target) {
+  mouse(target, "mousedown");
+  mouse(target, "mouseup");
+}
+
 describe("kernel monitor shutdown interactions", () => {
   let component, provider;
 
@@ -106,6 +111,43 @@ describe("kernel monitor shutdown interactions", () => {
     assert.equal(kernel.shutdown.mock.callCount(), 0);
   });
 
+  it("only accepts a complete click on one live row and generation", (t) => {
+    const first = fakeKernel(t, "First", { generation: 1 });
+    const second = fakeKernel(t, "Second");
+    attach([first, second]);
+    const [a, b] = rows();
+    mouse(a, "mouseup");
+    mouse(document.body, "mousedown");
+    mouse(b, "mouseup");
+    mouse(a, "mousedown");
+    mouse(b, "mouseup");
+    mouse(a, "mousedown");
+    first.generation++;
+    mouse(a, "mouseup");
+    for (const cancel of [
+      () => mouse(document.body, "mouseup"),
+      () => mouse(document.body, "mousedown"),
+      () => window.dispatchEvent(new FocusEvent("blur")),
+      () => a.dispatchEvent(new PointerEvent("pointercancel")),
+      () => a.dispatchEvent(new WheelEvent("wheel")),
+      () => component.element.dispatchEvent(new Event("scroll")),
+      () => {
+        component.setVisible(false);
+        component.setVisible(true);
+      },
+    ]) {
+      mouse(a, "mousedown");
+      cancel();
+      mouse(a, "mouseup");
+    }
+    assert.equal(first.shutdown.mock.callCount(), 0);
+    assert.equal(second.shutdown.mock.callCount(), 0);
+
+    mouse(a.querySelector(".monitor-kernel"), "mousedown");
+    mouse(a.querySelector(".monitor-status"), "mouseup");
+    assert.equal(first.shutdown.mock.callCount(), 1);
+  });
+
   it("does not retarget a removed row to a replacement with the same id", (t) => {
     const current = fakeKernel(t, "Current");
     const removed = fakeKernel(t, "Removed");
@@ -122,7 +164,10 @@ describe("kernel monitor shutdown interactions", () => {
     assert.equal(removed.shutdown.mock.callCount(), 0);
     assert.equal(replacement.shutdown.mock.callCount(), 0);
 
-    mouse(rows()[1].querySelector(".monitor-status"), "mouseup");
+    const newCell = rows()[1].querySelector(".monitor-status");
+    mouse(newCell, "mouseup");
+    assert.equal(replacement.shutdown.mock.callCount(), 0);
+    middleClick(newCell);
     assert.deepEqual(globalThis.callArgs(replacement.shutdown), [[]]);
   });
 
@@ -133,11 +178,12 @@ describe("kernel monitor shutdown interactions", () => {
     const unsupported = fakeKernel(t, "Unsupported", { shutdown: null });
     attach([current, stale, destroyed, unsupported]);
     const staleCell = rows()[1].querySelector(".monitor-status");
+    mouse(staleCell, "mousedown");
     provider.kernels = [current, destroyed, unsupported];
 
     mouse(staleCell, "mouseup");
-    mouse(rows()[2].querySelector(".monitor-status"), "mouseup");
-    assert.doesNotThrow(() => mouse(rows()[3].querySelector(".monitor-status"), "mouseup"));
+    middleClick(rows()[2].querySelector(".monitor-status"));
+    assert.doesNotThrow(() => middleClick(rows()[3].querySelector(".monitor-status")));
     assert.equal(current.shutdown.mock.callCount(), 0);
     assert.equal(stale.shutdown.mock.callCount(), 0);
     assert.equal(destroyed.shutdown.mock.callCount(), 0);
@@ -283,10 +329,10 @@ describe("kernel monitor shutdown interactions", () => {
     });
     attach([kernel]);
     const row = rows()[0];
-    mouse(row, "mouseup");
+    middleClick(row);
     const command = lumine.commands.dispatch(row, "jupyter-monitor:shutdown");
     const all = component.shutdownAll();
-    mouse(row, "mouseup");
+    middleClick(row);
     assert.deepEqual(globalThis.callArgs(kernel.shutdown), [[]]);
 
     resolveShutdown();
@@ -304,6 +350,7 @@ describe("kernel monitor shutdown interactions", () => {
     const element = component.element;
     const row = rows()[0];
     const button = shutdownAllButton();
+    mouse(row, "mousedown");
     await component.destroy();
 
     mouse(row, "mouseup");

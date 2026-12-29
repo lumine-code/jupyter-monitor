@@ -35,7 +35,6 @@ const interrupt = (kernel) => runKernelAction(kernel, "interrupt");
 const restart = (kernel) => runKernelAction(kernel, "restart");
 const shutdown = (kernel) => runKernelAction(kernel, "shutdown");
 
-const getKernelKey = (kernel) => kernel.id;
 const kernelNames = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const getKernelStatus = (kernel) =>
   kernel.connectionState && kernel.connectionState !== "ready"
@@ -71,7 +70,7 @@ const openEditor = (filePath, editorId = unsavedEditorId(filePath)) => {
  * Every running kernel, with its state and the files it serves.
  */
 class Monitor {
-  constructor({ provider, providerAvailable = true, isProviderLive = () => true }) {
+  constructor({ provider, providerAvailable = true, isProviderLive = () => true, visible = true }) {
     this.provider = provider;
     this.providerAvailable = providerAvailable;
     this.isProviderLive = isProviderLive;
@@ -81,8 +80,10 @@ class Monitor {
     // `current` marks the kernel of the file active in the workspace centre
     // and is always tinted; `focused` is the keyboard cursor, an outline the
     // stylesheet only shows while the panel has focus.
-    this.focusedKey = null;
+    this.focusedSession = null;
     this.activeKernel = null;
+    this.visible = visible;
+    this.fileColumns = new WeakMap();
     // One status subscription per kernel, rebuilt whenever the set changes.
     this.kernelSubscriptions = new Map();
     this.pendingRenames = new Set();
@@ -146,18 +147,11 @@ class Monitor {
         },
         "jupyter-monitor:shutdown-all": {
           description: "Shut down every running kernel in the monitor.",
-          isAvailable: () => this.runningKernels().some((kernel) => this.canShutdownKernel(kernel)),
+          isAvailable: () => this.canShutdownAny(this.runningKernels()),
           didDispatch: () => this.shutdownAll(),
         },
       }),
-      addDomListener(this.element, "mousedown", (event) => {
-        if (event.button === 1 && event.target.closest?.(".monitor-row")) event.preventDefault();
-      }),
-      addDomListener(this.element, "mouseup", (event) => {
-        if (event.button !== 1 || !event.target.closest?.(".monitor-row")) return;
-        event.preventDefault();
-        this.shutdownKernel(this.kernelForEvent(event));
-      }),
+      addDomListener(this.element, "mousedown", (event) => this.beginMiddleClick(event)),
       addDomListener(this.element, "auxclick", (event) => {
         if (event.button === 1 && event.target.closest?.(".monitor-row")) {
           event.preventDefault();
@@ -167,31 +161,38 @@ class Monitor {
       // Leaving the panel ends the keyboard journey too: the cursor does not
       // lie in wait to reappear on the next visit.
       addDomListener(this.element, "focusout", (event) => {
-        if (!this.element.contains(event.relatedTarget)) {
-          this.focusedKey = null;
-          etch.update(this);
+        if (this.focusedSession && !this.element.contains(event.relatedTarget)) {
+          this.focusedSession = null;
+          this.update();
           lumine.commands.invalidateAvailability();
         }
       }),
     );
     // Older cores bind arrows as well and would compete with row selection.
     if (typeof lumine.scrollbars.createPageScroller === "function") {
-      this.disposables.add(
-        lumine.scrollbars.bindNavigation(this.element, { wheel: true, stepsOnly: true }),
-      );
+      this.navigation = lumine.scrollbars.bindNavigation(this.element, {
+        wheel: true,
+        stepsOnly: true,
+      });
+      this.disposables.add(this.navigation);
     }
     if (this.ownsProvider()) {
       this.disposables.add(
         this.provider.observeActiveKernel((kernel) => {
           if (!this.ownsProvider()) return;
           this.activeKernel = kernel;
-          etch.update(this);
+          this.update();
           lumine.commands.invalidateAvailability();
         }),
       );
     }
     if (this.ownsProvider())
-      this.disposables.add(this.provider.onDidChangeKernels(() => this.watchKernels()));
+      this.disposables.add(
+        this.provider.onDidChangeKernels(() => {
+          this.fileColumns = new WeakMap();
+          this.watchKernels();
+        }),
+      );
 
     const shutdownButton = this.element.querySelector(".monitor-shutdown-all");
     this.disposables.add(
@@ -202,6 +203,51 @@ class Monitor {
     );
 
     this.watchKernels();
+  }
+
+  // Releasing a middle-button pan that started elsewhere must never stop a
+  // session. Rows can move under a stationary pointer when status sorting
+  // changes, and a restarted session can still occupy the very same row.
+  beginMiddleClick(event) {
+    if (event.button !== 1) return;
+    const row = event.target.closest?.(".monitor-row");
+    if (!row) return;
+    event.preventDefault();
+    const kernel = this.rowKernels.get(row);
+    if (!this.visible || !this.canShutdownKernel(kernel)) return;
+    const generation = kernel.generation;
+    const owner = this.element.ownerDocument.defaultView;
+    const press = (this.middlePress = new AbortController());
+    const cancel = () => this.cancelMiddleClick();
+    const options = { signal: press.signal, capture: true };
+    owner.addEventListener("blur", cancel, { signal: press.signal });
+    owner.addEventListener("pointercancel", cancel, options);
+    owner.addEventListener("mousedown", cancel, options);
+    this.element.addEventListener("scroll", cancel, options);
+    this.element.addEventListener("wheel", cancel, { ...options, passive: true });
+    owner.addEventListener(
+      "mouseup",
+      (release) => {
+        if (release.button !== 1) return;
+        cancel();
+        if (
+          release.target.closest?.(".monitor-row") !== row ||
+          !this.element.contains(row) ||
+          this.rowKernels.get(row) !== kernel ||
+          !this.liveKernel(kernel) ||
+          generation !== kernel.generation
+        )
+          return;
+        release.preventDefault();
+        this.shutdownKernel(kernel);
+      },
+      options,
+    );
+  }
+
+  cancelMiddleClick() {
+    this.middlePress?.abort();
+    this.middlePress = null;
   }
 
   promptRename(kernel) {
@@ -235,6 +281,7 @@ class Monitor {
   watchKernels() {
     if (!this.ownsProvider()) return;
     const kernels = new Set(this.runningKernels());
+    if (!kernels.has(this.focusedSession)) this.focusedSession = null;
     for (const [kernel, subscription] of this.kernelSubscriptions) {
       if (!kernels.has(kernel)) {
         subscription.dispose();
@@ -245,7 +292,7 @@ class Monitor {
       if (!this.kernelSubscriptions.has(kernel) && kernel.onDidChangeStatus) {
         const update = () => {
           if (this.ownsProvider() && this.kernelSubscriptions.has(kernel)) {
-            etch.update(this);
+            this.update();
             lumine.commands.invalidateAvailability();
           }
         };
@@ -255,7 +302,7 @@ class Monitor {
         this.kernelSubscriptions.set(kernel, subscriptions);
       }
     }
-    etch.update(this);
+    this.update();
     lumine.commands.invalidateAvailability();
   }
 
@@ -273,6 +320,22 @@ class Monitor {
     if (!this.ownsProvider()) return [];
     const files = this.provider.getFilesForKernel(kernel);
     return this.ownsProvider() ? files : [];
+  }
+
+  // Kernel status and keyboard navigation do not change document bindings.
+  // Reuse the links until the provider announces a membership or file change.
+  fileColumn(kernel) {
+    const columns = this.fileColumns;
+    let column = columns.get(kernel);
+    if (!column) {
+      const files = this.filesForKernel(kernel);
+      column = {
+        sortValue: files.map(tildify).join(" | ") || null,
+        node: <td className="monitor-files">{this.renderFileLinks(kernel, files)}</td>,
+      };
+      columns.set(kernel, column);
+    }
+    return column;
   }
 
   kernels() {
@@ -309,7 +372,7 @@ class Monitor {
       case "time":
         return executionDuration(kernel.lastExecutionTime);
       case "files":
-        return this.filesForKernel(kernel).map(tildify).join(" | ") || null;
+        return this.fileColumn(kernel).sortValue;
       default:
         return null;
     }
@@ -319,7 +382,7 @@ class Monitor {
     this.sortDirection =
       this.sortColumn === column && this.sortDirection === "ascending" ? "descending" : "ascending";
     this.sortColumn = column;
-    etch.update(this);
+    this.update();
   }
 
   // The kernel of the file active in the workspace centre — as observed off
@@ -334,10 +397,7 @@ class Monitor {
 
   // The keyboard cursor's kernel, when the cursor is on a live row.
   focusedKernel(kernels = this.kernels()) {
-    if (!this.focusedKey) {
-      return null;
-    }
-    return kernels.find((kernel) => getKernelKey(kernel) === this.focusedKey) || null;
+    return kernels.includes(this.focusedSession) ? this.focusedSession : null;
   }
 
   // What a keyboard action operates on: the cursor when it is placed,
@@ -367,10 +427,16 @@ class Monitor {
   }
 
   canShutdownKernel(kernel) {
-    return Boolean(
-      this.liveKernel(kernel) &&
-      typeof kernel.shutdown === "function" &&
-      !this.pendingShutdowns.has(kernel),
+    return Boolean(this.liveKernel(kernel) && this.shutdownAvailable(kernel));
+  }
+
+  shutdownAvailable(kernel) {
+    return typeof kernel.shutdown === "function" && !this.pendingShutdowns.has(kernel);
+  }
+
+  canShutdownAny(kernels) {
+    return kernels.some(
+      (kernel) => this.ownsProvider() && !kernel.isDestroyed?.() && this.shutdownAvailable(kernel),
     );
   }
 
@@ -384,13 +450,13 @@ class Monitor {
     const completion = Promise.resolve(result).finally(() => {
       this.pendingShutdowns.delete(kernel);
       if (this.ownsProvider()) {
-        etch.update(this);
+        this.update();
         lumine.commands.invalidateAvailability();
       }
     });
     this.pendingShutdowns.set(kernel, completion);
     if (this.ownsProvider()) {
-      etch.update(this);
+      this.update();
       lumine.commands.invalidateAvailability();
     }
     return completion;
@@ -406,6 +472,7 @@ class Monitor {
     if (!kernels.length) {
       return;
     }
+    this.navigation?.interrupt();
     lumine.scrollbars.reveal(this.element);
     // The cursor moves relative to where it is — or, on the first press,
     // relative to the current row, so going down from the tinted kernel
@@ -418,9 +485,25 @@ class Monitor {
     } else {
       index = delta > 0 ? 0 : kernels.length - 1;
     }
-    this.focusedKey = getKernelKey(kernels[index]);
-    etch.update(this);
+    this.focusedSession = kernels[index];
+    this.revealFocused = true;
+    this.update();
     lumine.commands.invalidateAvailability();
+  }
+
+  readAfterUpdate() {
+    if (!this.revealFocused) return;
+    this.revealFocused = false;
+    if (!this.visible || !this.focusedSession || !this.element.isConnected) return;
+    const row = this.element.querySelector(".monitor-row.focused");
+    if (this.rowKernels.get(row) !== this.focusedSession) return;
+    const rect = row.getBoundingClientRect();
+    const top = this.element.querySelector("thead").getBoundingClientRect().bottom;
+    const { scrollEndInset } = lumine.scrollbars.getGeometry(this.element);
+    const bottom =
+      this.element.getBoundingClientRect().top + this.element.clientHeight - scrollEndInset;
+    if (rect.top < top || rect.height > bottom - top) this.element.scrollTop += rect.top - top;
+    else if (rect.bottom > bottom) this.element.scrollTop += rect.bottom - bottom;
   }
 
   // Enter is the end of a keyboard journey: it needs a cursor, opens that
@@ -431,18 +514,19 @@ class Monitor {
       return;
     }
     lumine.scrollbars.reveal(this.element);
-    this.focusedKey = null;
-    etch.update(this);
+    this.navigation?.interrupt();
+    this.focusedSession = null;
+    this.update();
     lumine.commands.invalidateAvailability();
     this.openFilesFor(kernel);
   }
 
   // Escape drops the cursor and hands focus back to the editor.
   cancelFocus() {
-    this.focusedKey = null;
-    etch.update(this);
+    this.focusedSession = null;
+    this.update();
     lumine.commands.invalidateAvailability();
-    lumine.workspace.getActiveTextEditor()?.element?.focus();
+    lumine.workspace.getCenter().activate();
   }
 
   act(fn, event) {
@@ -490,15 +574,13 @@ class Monitor {
     });
   }
 
-  renderRow(kernel, currentKey, focusedKey) {
-    const key = getKernelKey(kernel);
+  renderRow(kernel) {
     const kernelName = kernel.displayName || "Unknown";
-    const files = this.filesForKernel(kernel);
     const classes = ["monitor-row", "data-table-row"];
-    if (key === currentKey) {
+    if (kernel === this.activeKernel) {
       classes.push("current");
     }
-    if (key === focusedKey) {
+    if (kernel === this.focusedSession) {
       classes.push("focused");
     }
 
@@ -516,12 +598,12 @@ class Monitor {
         <td className="monitor-status">{getKernelStatus(kernel)}</td>
         <td className="monitor-count">{String(kernel.executionCount ?? 0)}</td>
         <td className="monitor-time">{kernel.lastExecutionTime || "N/A"}</td>
-        <td className="monitor-files">{this.renderFileLinks(kernel, files)}</td>
+        {this.fileColumn(kernel).node}
       </tr>
     );
   }
 
-  renderHeader(column, label) {
+  renderHeader(column, label, kernels) {
     const sort = (
       <button
         type="button"
@@ -544,7 +626,7 @@ class Monitor {
               className="monitor-shutdown-all data-table-header-action native-key-bindings icon icon-x"
               dataset={{ tooltip: "Shutdown all" }}
               attributes={{ "aria-label": "Shutdown all" }}
-              disabled={!this.runningKernels().some((kernel) => this.canShutdownKernel(kernel))}
+              disabled={!this.canShutdownAny(kernels)}
               onClick={() => this.shutdownAll()}
             />
           </div>
@@ -556,9 +638,12 @@ class Monitor {
   }
 
   render() {
+    if (!this.visible && this.virtualNode) {
+      this.renderPending = true;
+      return this.virtualNode;
+    }
+    this.renderPending = false;
     const kernels = this.kernels();
-    const current = this.currentKernel(kernels);
-    const currentKey = current ? getKernelKey(current) : null;
 
     return (
       <div
@@ -574,12 +659,10 @@ class Monitor {
               {this.renderHeader("status", "Status")}
               {this.renderHeader("count", "Count")}
               {this.renderHeader("time", "Last Exec Time")}
-              {this.renderHeader("files", "Files")}
+              {this.renderHeader("files", "Files", kernels)}
             </tr>
           </thead>
-          <tbody>
-            {kernels.map((kernel) => this.renderRow(kernel, currentKey, this.focusedKey))}
-          </tbody>
+          <tbody>{kernels.map((kernel) => this.renderRow(kernel))}</tbody>
         </table>
         {kernels.length ? null : (
           <div className="panel-empty-state">
@@ -598,13 +681,26 @@ class Monitor {
     );
   }
 
+  setVisible(visible) {
+    this.visible = visible;
+    if (!visible) {
+      this.cancelMiddleClick();
+      this.navigation?.interrupt();
+      this.revealFocused = false;
+    } else if (this.renderPending) {
+      etch.updateSync(this);
+    }
+  }
+
   update() {
-    return etch.update(this);
+    this.renderPending = true;
+    if (this.visible) return etch.update(this);
   }
 
   destroy() {
     if (this.destroyed) return Promise.resolve();
     this.destroyed = true;
+    this.cancelMiddleClick();
     for (const close of this.pendingRenames) close();
     for (const subscription of this.kernelSubscriptions.values()) subscription.dispose();
     this.kernelSubscriptions.clear();

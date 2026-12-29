@@ -1,15 +1,14 @@
 .jupyter-monitor {
   .monitor-wrapper {
-    overflow-y: auto;
-    overflow-x: hidden;
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
     cursor: default;
     outline: none;
 
     &.is-empty {
       display: flex;
       flex-direction: column;
-      height: 100%;
-      min-height: 0;
 
       .monitor-table {
         flex: 0 0 auto;

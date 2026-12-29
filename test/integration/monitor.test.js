@@ -393,7 +393,7 @@ describe("kernel monitor", () => {
     // With no cursor and no current row, the list is entered from the end
     // the key came from.
     provider.setActive(null);
-    component.focusedKey = null;
+    component.element.dispatchEvent(new FocusEvent("focusout"));
     component.move(-1);
     flush(component);
     assert.equal(rows()[1].classList.contains("focused"), true);
@@ -441,7 +441,7 @@ describe("kernel monitor", () => {
     assert.equal(rows()[0].classList.contains("focused"), true);
 
     // And afresh, down reaches the row below it.
-    component.focusedKey = null;
+    component.element.dispatchEvent(new FocusEvent("focusout"));
     component.move(1);
     flush(component);
     assert.equal(rows()[2].classList.contains("focused"), true);
@@ -464,6 +464,81 @@ describe("kernel monitor", () => {
     component.move(1);
     component.act((kernel) => (kernel.acted = "focused"));
     assert.equal(r.acted, "focused");
+  });
+
+  it("does not transfer the keyboard cursor to a replacement with the same id", () => {
+    const first = fakeKernel("First");
+    const second = fakeKernel("Second");
+    const provider = fakeProvider([first, second]);
+    component = new Monitor({ provider });
+    component.move(1);
+    flush(component);
+    assert.equal(component.focusedKernel(), second);
+    provider.setKernels([first, fakeKernel("Second")]);
+    flush(component);
+    assert.equal(component.focusedKernel(), null);
+    assert.equal(component.element.querySelector(".monitor-row.focused"), null);
+  });
+
+  it("keeps the active row between the sticky header and the horizontal rail", async (t) => {
+    await lumine.packages.activatePackage("jupyter-monitor");
+    t.after(() => lumine.packages.deactivatePackage("jupyter-monitor"));
+    const kernels = Array.from({ length: 20 }, (_, i) => fakeKernel("Session " + i));
+    const provider = fakeProvider(kernels);
+    provider.setActive(null);
+    const host = document.createElement("div");
+    host.className = "jupyter-monitor";
+    host.style.cssText = "width: 270px; height: 128px;";
+    globalThis.attachToDOM(host);
+    component = new Monitor({ provider });
+    host.appendChild(component.element);
+    const port = component.element;
+    const check = () => {
+      const selected = port.querySelector(".monitor-row.focused");
+      if (!selected) return false;
+      const rect = selected.getBoundingClientRect();
+      const top = port.querySelector("thead").getBoundingClientRect().bottom;
+      const { scrollEndInset } = lumine.scrollbars.getGeometry(port);
+      const bottom = port.getBoundingClientRect().top + port.clientHeight - scrollEndInset;
+      return rect.top >= top - 1 && rect.bottom <= bottom + 1;
+    };
+    await globalThis.waitForFrames(
+      () => port.scrollHeight > port.clientHeight && port.clientHeight > 0,
+    );
+    assert.equal(port.offsetHeight, host.clientHeight);
+    lumine.commands.dispatch(port, "core:move-up");
+    await globalThis.waitForFrames(check);
+    assert.equal(component.focusedKernel(), kernels.at(-1));
+    assert.ok(port.scrollTop > 0);
+    for (let i = 0; i < kernels.length; i++) lumine.commands.dispatch(port, "core:move-up");
+    await globalThis.waitForFrames(() => rows()[0].classList.contains("focused") && check());
+    assert.ok(port.scrollTop <= 1);
+  });
+
+  it("reads file bindings once until a change even across status, sort and keyboard updates", (t) => {
+    const a = fakeKernel("A");
+    const b = fakeKernel("B");
+    const files = new Map([
+      [a, ["a.py"]],
+      [b, ["b.py"]],
+    ]);
+    const provider = fakeProvider([a, b], files);
+    const read = t.mock.method(provider, "getFilesForKernel");
+    component = new Monitor({ provider });
+    flush(component);
+    assert.equal(read.mock.callCount(), 2);
+    sort(5);
+    component.move(1);
+    a.emitStatus();
+    flush(component);
+    provider.setActive(b);
+    flush(component);
+    assert.equal(read.mock.callCount(), 2);
+    files.set(a, ["z.py"]);
+    provider.setKernels([a, b]);
+    flush(component);
+    assert.equal(read.mock.callCount(), 4);
+    assert.equal(rows()[1].querySelector(".monitor-files a").textContent, "z.py");
   });
 
   it("opens the kernel's files on a row click while the kernel name stays plain", (t) => {

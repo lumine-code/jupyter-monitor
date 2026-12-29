@@ -141,4 +141,32 @@ describe("jupyter monitor pane persistence", () => {
     assert.deepEqual(opened.serialize(), STATE);
     assert.deepEqual(opened.component.provider.getRunningKernels(), []);
   });
+
+  it("renders hidden kernel changes once with the latest files when the dock returns", async (t) => {
+    const provider = fakeProvider();
+    let update;
+    provider.onDidChangeKernels = (callback) => {
+      update = callback;
+      return { dispose() {} };
+    };
+    let path = "old.py";
+    provider.getFilesForKernel = t.mock.fn(() => [path]);
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    const item = new MonitorPane(provider);
+    t.after(() => item.destroy());
+    const workspace = lumine.workspace;
+    workspace.showDockItem(item);
+    const link = () => item.element.querySelector(".monitor-files a")?.textContent;
+    await globalThis.waitForFrames(() => link() === "old.py");
+    workspace.hide(item);
+    provider.getFilesForKernel.mock.resetCalls();
+    for (path of ["a.py", "b.py", "c.py"]) {
+      update();
+      await new Promise(requestAnimationFrame);
+    }
+    assert.equal(provider.getFilesForKernel.mock.callCount(), 0);
+    workspace.showDockItem(item);
+    assert.equal(link(), "c.py");
+    assert.equal(provider.getFilesForKernel.mock.callCount(), 1);
+  });
 });
