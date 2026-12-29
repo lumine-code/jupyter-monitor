@@ -12,7 +12,7 @@ const { unsavedEditorId, tildify } = require("./utils");
 const showKernelSpec = (kernel) => {
   lumine.notifications.addInfo("Kernel Spec", {
     detail: JSON.stringify(kernel.kernelSpec, null, 2),
-    dismissable: true,
+    persistent: true,
   });
 };
 
@@ -20,7 +20,7 @@ function runKernelAction(kernel, action, ...args) {
   const reportError = (error) => {
     lumine.notifications.addError("Jupyter kernel command failed", {
       detail: error.message || String(error),
-      dismissable: true,
+      persistent: true,
     });
   };
   try {

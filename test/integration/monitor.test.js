@@ -585,7 +585,7 @@ describe("kernel monitor", () => {
     await Promise.resolve();
     globalThis.assertCalledWith(lumine.notifications.addError, "Jupyter kernel command failed", {
       detail: "Kernel exited",
-      dismissable: true,
+      persistent: true,
     });
   });
 
@@ -601,7 +601,7 @@ describe("kernel monitor", () => {
     await lumine.commands.dispatch(component.element, "jupyter-monitor:interrupt");
     globalThis.assertCalledWith(lumine.notifications.addError, "Jupyter kernel command failed", {
       detail: "Kernel destroyed",
-      dismissable: true,
+      persistent: true,
     });
   });
 
@@ -685,7 +685,7 @@ describe("kernel monitor", () => {
           "Kernel Spec",
           {
             detail: JSON.stringify(clicked.kernelSpec, null, 2),
-            dismissable: true,
+            persistent: true,
           },
         ],
       ]);

@@ -268,7 +268,7 @@ describe("kernel monitor shutdown interactions", () => {
     for (const detail of ["Remote offline", "Kernel exited"]) {
       globalThis.assertCalledWith(lumine.notifications.addError, "Jupyter kernel command failed", {
         detail,
-        dismissable: true,
+        persistent: true,
       });
     }
   });
