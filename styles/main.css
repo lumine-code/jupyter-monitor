@@ -3,6 +3,7 @@
     height: 100%;
     min-height: 0;
     overflow: auto;
+    background-color: var(--dock-scroll-background-color, transparent);
     cursor: default;
     outline: none;
 
